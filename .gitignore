@@ -1,0 +1,50 @@
+# Python
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+.venv/
+.venv-*/
+
+# Build outputs
+dist/
+build/
+*.egg-info/
+
+# Block Workbench runtime data
+app_workspace/
+chunk_library/
+logs/
+*.log
+crash_*.txt
+diagnostic_*.zip
+
+# Caches and local databases
+*.pkl
+*.sqlite
+*.db
+
+# Minecraft packages and LevelDB files
+*.mcworld
+*.mcpack
+*.ldb
+*.sst
+MANIFEST-*
+CURRENT
+LOCK
+LOG
+
+# Local OS/editor files
+.DS_Store
+Thumbs.db
+
+# Agent-only files
+skills/
+run_utf8.bat
+run_utf8.ps1
+
+# Native backend local binaries are built or packaged separately
+native_backends/leveldb_native_backend/vendor/win64/*.dll
+native_backends/leveldb_native_backend/vendor/win64/LEVELDB_COMMIT.txt
