@@ -8,14 +8,45 @@ from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import QAbstractItemView, QFileDialog, QInputDialog, QListWidgetItem, QMenu, QMessageBox
 
 from core import diagnostics
+from core.cache_manager import invalidate_position_tiles
 from core.map_art import MapArtCleanupPlan, MapArtEntry, delete_map_art_records, load_map_art_image, replace_map_art
 from core.player_data import PlayerEntry, add_filled_map_to_player, scan_players
 from ui.map_art_cleanup_dialog import MapArtCleanupDialog
 from ui.map_art_dialog import MapArtDialog
+from ui.map_art_import_dialog import MapArtPackageImportDialog
 from ui.workers import MapArtCleanupWorker, MapArtScanWorker
 
 
 class MapArtActionsMixin:
+    def import_map_art_package(self) -> None:
+        if not self.session or not self.session.info:
+            QMessageBox.warning(self, "无法导入", "请先打开一个存档。")
+            return
+        try:
+            self.session.close_for_raw_access()
+        except Exception as exc:
+            QMessageBox.critical(self, "准备失败", str(exc))
+            return
+        dialog = MapArtPackageImportDialog(
+            self.session.info.world_path,
+            self.dimension,
+            self._dialog_directory("map_art_import_dir"),
+            self,
+        )
+        if dialog.exec() != dialog.DialogCode.Accepted or dialog.import_result is None:
+            return
+        if dialog.file_edit.text():
+            self._remember_dialog_path("map_art_import_dir", dialog.file_edit.text())
+        result = dialog.import_result
+        changed_chunks = set(result.changed_chunks)
+        invalidate_position_tiles(self.map_cache_namespace, self.dimension, changed_chunks)
+        for cx, cz in changed_chunks:
+            self.map_view.remove_tile(cx, cz)
+        self.status.showMessage(
+            f"已导入 {len(result.map_ids)} 张锁定地图并生成 {len(result.chest_positions)} 个箱子；保存后写回原存档"
+        )
+        self.start_map_art_scan()
+
     def start_map_art_scan(self) -> None:
         if not self.session or not self.session.info:
             QMessageBox.warning(self, "无法读取", "请先打开一个存档。")

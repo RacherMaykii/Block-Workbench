@@ -955,6 +955,7 @@ class MainWindow(
         if hasattr(self, "apply_biome_button"):
             self._set_button_available(self.apply_biome_button, bool(self.biome_result) and not biome_busy, base_reason() or "请先加载生物群系。")
         self._set_button_available(self.scan_map_art_button, can_scan_map_art, base_reason(map_art=True) or "请先打开一个存档。")
+        self._set_button_available(self.import_map_art_package_button, can_scan_map_art, base_reason(map_art=True) or "请先打开一个存档。")
         self._set_button_available(self.export_selected_map_art_button, has_selected_map_art and not self.loading and not chunk_operation_busy, base_reason() or ("请先打开一个存档。" if not is_open else "请先选择要导出的地图画。"))
         self._set_button_available(self.delete_selected_map_art_button, has_selected_map_art and not self.loading and not chunk_operation_busy, base_reason() or ("请先打开一个存档。" if not is_open else "请先选择要删除的地图画。"))
         self._set_button_available(self.delete_blank_map_art_button, can_scan_map_art, base_reason(map_art=True) or "请先打开一个存档。")

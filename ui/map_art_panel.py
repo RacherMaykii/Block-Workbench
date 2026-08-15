@@ -26,6 +26,11 @@ class MapArtPanel:
         layout = page.layout()
         self.host.scan_map_art_button = self.host._action_button("读取当前存档地图画", self.host.start_map_art_scan, primary=True)
         layout.addWidget(self.host.scan_map_art_button)
+        self.host.import_map_art_package_button = self.host._action_button(
+            "导入地图画包并生成箱子",
+            self.host.import_map_art_package,
+        )
+        layout.addWidget(self.host.import_map_art_package_button)
 
         self.host.show_empty_map_art = QCheckBox("显示空地图画")
         self.host.show_empty_map_art.setChecked(False)
@@ -50,7 +55,7 @@ class MapArtPanel:
         layout.addWidget(self.host.map_art_count_label)
         layout.addWidget(
             self.host._section_note(
-                "这里读取手持地图和展示框中地图对应的 map_* 数据。点击缩略图可查看大图并上传图像替换。"
+                "这里读取手持地图和展示框中地图对应的 map_* 数据。专用导入包会先严格校验，再在指定坐标生成装有已命名、已锁定地图的单箱。"
             )
         )
         layout.addStretch(1)
