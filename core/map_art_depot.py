@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import copy
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -15,12 +14,11 @@ from core.bedrock_nbt import (
     NamedTag,
     ShortTag,
     StringTag,
-    load,
 )
 from core.bedrock_db import load_snapshot_chunk, parse_chunk_key, save_snapshot_chunk
 from core.block_editor import ChestSpec, build_chest_world_edits
 from core.leveldb_backend import open_leveldb
-from core.map_art_package import MapArtPackage, MapArtPackageAsset
+from core.map_art_package import MapArtPackage, MapArtPackageLogicalMap
 
 
 @dataclass(frozen=True)
@@ -46,6 +44,7 @@ class DepotImportResult:
     map_ids: tuple[int, ...]
     chest_positions: tuple[tuple[int, int, int], ...]
     changed_chunks: tuple[tuple[int, int], ...]
+    cache_warning: str | None = None
 
 
 def _serialize(tag: NamedTag) -> bytes:
@@ -75,16 +74,17 @@ def build_depot_preview(package: MapArtPackage, layout: DepotLayout) -> DepotPre
     )
 
 
-def _default_map_template() -> NamedTag:
-    return NamedTag(
+def _map_record(map_id: int, rgba: bytes) -> bytes:
+    # Each locked picture starts clean, independent of any world map or its markers.
+    return _serialize(NamedTag(
         CompoundTag(
             {
-                "colors": ByteArrayTag(bytearray(128 * 128 * 4)),
+                "colors": ByteArrayTag(rgba),
                 "decorations": ListTag(),
                 "dimension": ByteTag(0),
                 "fullyExplored": ByteTag(0),
                 "height": ShortTag(128),
-                "mapId": LongTag(0),
+                "mapId": LongTag(map_id),
                 "mapLocked": ByteTag(1),
                 "parentMapId": LongTag(-1),
                 "scale": ByteTag(4),
@@ -94,50 +94,23 @@ def _default_map_template() -> NamedTag:
                 "zCenter": IntTag(0),
             }
         )
-    )
+    ))
 
 
-def _scan_map_state(db) -> tuple[int, NamedTag]:
+def _next_map_id(db) -> int:
     maximum = -1
-    template: NamedTag | None = None
-    for key, value in db.iterate():
+    for key, _ in db.iterate():
         if not key.startswith(b"map_"):
             continue
         try:
             maximum = max(maximum, int(key[4:].decode("utf-8")))
         except ValueError:
             pass
-        if template is None:
-            try:
-                candidate = load(value, compressed=False, little_endian=True)
-                if "colors" in candidate.compound and "mapId" in candidate.compound:
-                    template = candidate
-            except Exception:
-                pass
-    return maximum + 1, template or _default_map_template()
+    return maximum + 1
 
 
-def _map_record(template: NamedTag, map_id: int, rgba: bytes) -> bytes:
-    root_tag = copy.deepcopy(template)
-    root = root_tag.compound
-    root["colors"] = ByteArrayTag(rgba)
-    root["mapId"] = LongTag(map_id)
-    root["height"] = ShortTag(128)
-    root["width"] = ShortTag(128)
-    root["mapLocked"] = ByteTag(1)
-    root.setdefault("decorations", ListTag())
-    root.setdefault("dimension", ByteTag(0))
-    root.setdefault("fullyExplored", ByteTag(0))
-    root.setdefault("parentMapId", LongTag(-1))
-    root.setdefault("scale", ByteTag(4))
-    root.setdefault("unlimitedTracking", ByteTag(0))
-    root.setdefault("xCenter", IntTag(0))
-    root.setdefault("zCenter", IntTag(0))
-    return _serialize(root_tag)
-
-
-def _filled_map_item(asset: MapArtPackageAsset, map_id: int, slot: int) -> CompoundTag:
-    display_name = asset.name[:120]
+def _filled_map_item(logical_map: MapArtPackageLogicalMap, map_id: int, slot: int) -> CompoundTag:
+    display_name = logical_map.name[:120]
     return CompoundTag(
         {
             "Count": ByteTag(1),
@@ -155,15 +128,23 @@ def _filled_map_item(asset: MapArtPackageAsset, map_id: int, slot: int) -> Compo
     )
 
 
-def _chest_specs(package: MapArtPackage, map_ids: list[int], positions: tuple[tuple[int, int, int], ...]) -> tuple[ChestSpec, ...]:
+def _chest_specs(
+    package: MapArtPackage,
+    map_ids_by_asset: dict[str, int],
+    positions: tuple[tuple[int, int, int], ...],
+) -> tuple[ChestSpec, ...]:
     specs: list[ChestSpec] = []
     total = len(positions)
     line_prefix = f"{package.source_line} · " if package.source_line else ""
     for chest_index, position in enumerate(positions):
         start = chest_index * 27
-        end = min(start + 27, package.unique_count)
+        end = min(start + 27, package.logical_count)
         items = [
-            _filled_map_item(package.assets[item_index], map_ids[item_index], item_index - start)
+            _filled_map_item(
+                package.logical_maps[item_index],
+                map_ids_by_asset[package.logical_maps[item_index].asset_id],
+                item_index - start,
+            )
             for item_index in range(start, end)
         ]
         name = f"{line_prefix}地图画 {chest_index + 1}/{total}"
@@ -175,7 +156,7 @@ def preflight_map_art_depot(world_path: Path, dimension: str, package: MapArtPac
     preview = build_depot_preview(package, layout)
     db = open_leveldb(Path(world_path) / "db", create_if_missing=False)
     try:
-        dummy_ids = list(range(package.unique_count))
+        dummy_ids = {asset.asset_id: index for index, asset in enumerate(package.assets)}
         build_chest_world_edits(db, dimension, _chest_specs(package, dummy_ids, preview.positions))
         return preview
     finally:
@@ -186,16 +167,22 @@ def import_map_art_depot(world_path: Path, dimension: str, package: MapArtPackag
     preview = build_depot_preview(package, layout)
     db = open_leveldb(Path(world_path) / "db", create_if_missing=False)
     try:
-        first_map_id, map_template = _scan_map_state(db)
+        first_map_id = _next_map_id(db)
         map_ids = [first_map_id + index for index in range(package.unique_count)]
-        specs = _chest_specs(package, map_ids, preview.positions)
+        map_ids_by_asset = {asset.asset_id: map_id for asset, map_id in zip(package.assets, map_ids)}
+        specs = _chest_specs(package, map_ids_by_asset, preview.positions)
         chest_edits = build_chest_world_edits(db, dimension, specs)
         updates = dict(chest_edits.updates)
         for asset, map_id in zip(package.assets, map_ids):
-            updates[f"map_{map_id}".encode("utf-8")] = _map_record(map_template, map_id, asset.rgba)
+            updates[f"map_{map_id}".encode("utf-8")] = _map_record(map_id, asset.rgba)
         db.put_batch(updates)
-        _refresh_snapshot_cache(chest_edits.updates, chest_edits.changed_chunks)
-        return DepotImportResult(tuple(map_ids), preview.positions, chest_edits.changed_chunks)
+        warning = None
+        try:
+            _refresh_snapshot_cache(chest_edits.updates, chest_edits.changed_chunks)
+        except Exception as exc:
+            # The atomic write already succeeded. Retrying would create more map IDs.
+            warning = f"地图和箱子已写入工作副本，无需再次导入。区块缓存刷新失败，请保存并重新打开存档后再编辑相关区块。\n{exc}"
+        return DepotImportResult(tuple(map_ids), preview.positions, chest_edits.changed_chunks, warning)
     finally:
         db.close()
 

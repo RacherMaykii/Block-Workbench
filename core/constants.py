@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import os
+import sys
+from . import resource_packs
 from pathlib import Path
 
 
 APP_DIR = Path(__file__).resolve().parents[1]
-APP_VERSION = "0.1"
-BUILD_TYPE = "development"
+APP_VERSION = "0.2.0"
+BUILD_TYPE = "portable" if getattr(sys, "frozen", False) else "development"
 REPOSITORY_URL = "https://github.com/RacherMaykii/Block-Workbench"
 RELEASES_URL = f"{REPOSITORY_URL}/releases"
 ISSUES_URL = f"{REPOSITORY_URL}/issues"
@@ -19,14 +21,21 @@ CURRENT_SESSION = APP_WORKSPACE / "current_session"
 SESSION_WORLD = CURRENT_SESSION / "world"
 SESSION_FILE = CURRENT_SESSION / "session.json"
 SETTINGS_FILE = APP_WORKSPACE / "settings.json"
-MAP_CACHE = APP_WORKSPACE / "map_cache"
+ASSETS_DIR = resource_packs.ROOT
+ACTIVE_PACK = resource_packs.installed()
+# Existing source checkouts can still use their local, untracked developer textures.
+_local = APP_DIR / "resources/assets/vanilla"
+_source_pack = not getattr(sys, "frozen", False) and (_local / "terrain_texture.json").is_file()
+PACK_ID = ACTIVE_PACK.get("id", "local" if _source_pack else "none")
+VANILLA_ASSETS = _local if PACK_ID == "local" else ASSETS_DIR / PACK_ID
+MAP_CACHE_ROOT = APP_WORKSPACE / "map_cache"
+MAP_CACHE = MAP_CACHE_ROOT / PACK_ID
 BIOME_CACHE = APP_WORKSPACE / "biome_cache"
-ITEM_ICONS_CACHE = APP_WORKSPACE / "item_icons"
+ITEM_ICONS_ROOT = APP_WORKSPACE / "item_icons"
+ITEM_ICONS_CACHE = ITEM_ICONS_ROOT / PACK_ID
 SNAPSHOT_DIR = CURRENT_SESSION / "snapshot"
 CHUNK_LIBRARY = APP_DIR / "chunk_library"
 RESOURCES = APP_DIR / "resources"
-ASSETS_DIR = RESOURCES / "assets"
-VANILLA_ASSETS = ASSETS_DIR / "vanilla"
 
 DEFAULT_DIMENSION = "minecraft:overworld"
 RENDER_STEP = 8

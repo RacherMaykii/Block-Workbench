@@ -68,6 +68,8 @@ class PlayerActionsMixin:
         player = self._selected_player(item)
         if player is None:
             return
+        if player.parsed and not self.resource_pack_panel.prompt_if_needed():
+            return
         dialog = PlayerDialog(self.session.info.world_path, player, self)
         dialog.exec()
 

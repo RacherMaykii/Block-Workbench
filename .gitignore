@@ -12,16 +12,35 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+*.lnk
+*.bwplugin
+/plugin_src/
+/integrations/
+/tests/build_plugin/
+/tests/voidstory/
+/启动城市地图编辑器.cmd
+/AGENTS.md
+/docs/BUILD_WORKSPACE_IMPLEMENTATION.md
+/docs/BUILD_WORKSPACE_PLAN.md
+/docs/CITY_ATLAS_PLAN.md
 
 # Block Workbench runtime data
 app_workspace/
+/resources/assets/vanilla/
 chunk_library/
+build_projects/
+artifacts/
+build_library/
+plugins/
+!ui/plugins/
 logs/
 *.log
 crash_*.txt
 diagnostic_*.zip
 
 # Caches and local databases
+.pytest_cache/
+/test-temp/
 *.pkl
 *.sqlite
 *.db

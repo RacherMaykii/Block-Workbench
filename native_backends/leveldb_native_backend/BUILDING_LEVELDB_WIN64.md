@@ -19,59 +19,22 @@ small edit does not rewrite large portions of the database.
 The source tree does not require committing the DLL. Release packages may ship
 the DLL together with the matching license notices.
 
-One reproducible local build flow:
+## Required inputs for the 0.2.0 portable build
 
-```powershell
-cd C:\path\to\build
-git clone https://github.com/google/leveldb.git
-cd leveldb
-git rev-parse HEAD
-cmake -S . -B build-win64 `
-  -A x64 `
-  -DCMAKE_BUILD_TYPE=Release `
-  -DLEVELDB_BUILD_TESTS=OFF `
-  -DLEVELDB_BUILD_BENCHMARKS=OFF `
-  -DBUILD_SHARED_LIBS=ON `
-  -DLEVELDB_SNAPPY_INCLUDE_DIR=C:\path\to\snappy\include `
-  -DLEVELDB_SNAPPY_LIBRARY=C:\path\to\snappy\lib\snappy.lib `
-  -DLEVELDB_ENABLE_RAW_ZLIB=ON `
-  -DZLIB_INCLUDE_DIR=C:\path\to\zlib\include `
-  -DZLIB_LIBRARY=C:\path\to\zlib\lib\zlibstatic.lib
-cmake --build build-win64 --config Release
-```
+The reference build uses a locally patched LevelDB 1.23.0. This repository does
+not contain those C++ patches. A stock upstream checkout and CMake flags alone
+will NOT reproduce this DLL. The metadata is a build label, not a Git commit.
+To reproduce the application packaging, obtain the matching trusted binary set
+from the maintainer or a previous verified portable package under
+`_internal/native_backends/leveldb_native_backend/vendor/win64/`. Put these
+three files into `vendor/win64/` in this backend directory:
 
-Copy the resulting DLL to:
+- `leveldb_bedrock_nocompact.dll` (SHA-256 `bc53354e75a4d1097d5461b5c249bfe99b9e545036e7cdb7853179a0e31a05a5`)
+- `snappy.dll` (SHA-256 `a47ed960f9b158bc74d0772d08b9c576ed0218eb7120c89a83536c2638dd69c0`)
+- `LEVELDB_COMMIT.txt` containing `leveldb-1.23.0-local-raw-zlib-snappy`
 
-```text
-native_backends/leveldb_native_backend/vendor/win64/leveldb_bedrock_nocompact.dll
-```
-
-If the DLL dynamically links Snappy, also copy `snappy.dll` to the same
-`vendor/win64` folder so Windows can resolve the dependency at runtime.
-
-Record the LevelDB source commit:
-
-```powershell
-git rev-parse HEAD > C:\path\to\Block-Workbench\native_backends\leveldb_native_backend\vendor\win64\LEVELDB_COMMIT.txt
-```
-
-Also copy Google LevelDB's `LICENSE` text to:
-
-```text
-native_backends/leveldb_native_backend/LICENSES/LEVELDB_LICENSE.txt
-```
-
-If the DLL links zlib, keep the zlib license notice in:
-
-```text
-native_backends/leveldb_native_backend/LICENSES/ZLIB_LICENSE.txt
-```
-
-If the package bundles `snappy.dll`, keep the Snappy license notice in:
-
-```text
-native_backends/leveldb_native_backend/LICENSES/SNAPPY_LICENSE.txt
-```
+Check DLL hashes with `Get-FileHash .\vendor\win64\*.dll -Algorithm SHA256`.
+Keep all notices in LICENSES with the DLLs. Test only on disposable copies.
 
 Run backend tests:
 

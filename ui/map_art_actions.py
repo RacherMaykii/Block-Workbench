@@ -30,13 +30,13 @@ class MapArtActionsMixin:
         dialog = MapArtPackageImportDialog(
             self.session.info.world_path,
             self.dimension,
-            self._dialog_directory("map_art_import_dir"),
+            self._dialog_directory("map_art_package_import_dir"),
             self,
         )
         if dialog.exec() != dialog.DialogCode.Accepted or dialog.import_result is None:
             return
         if dialog.file_edit.text():
-            self._remember_dialog_path("map_art_import_dir", dialog.file_edit.text())
+            self._remember_dialog_path("map_art_package_import_dir", dialog.file_edit.text())
         result = dialog.import_result
         changed_chunks = set(result.changed_chunks)
         invalidate_position_tiles(self.map_cache_namespace, self.dimension, changed_chunks)
@@ -134,12 +134,23 @@ class MapArtActionsMixin:
             return
         try:
             self.session.close_for_raw_access()
-            replace_map_art(self.session.info.world_path, entry.key, dialog.replacement_colors)
+            replace_map_art(self.session.info.world_path, entry.key, dialog.replacement_colors, lock_map=dialog.lock_map)
             self.map_art_entries[index] = MapArtEntry(entry.key, entry.key_text, dialog.replacement_image, color_length)
             self.populate_map_art_list()
-            self.status.showMessage(f"已替换 {entry.key_text}，保存后写回原存档")
+            lock_text = "已锁定" if dialog.lock_map else "未锁定"
+            self.status.showMessage(f"已替换 {entry.key_text}（{lock_text}），保存后写回原存档")
         except Exception as exc:
             QMessageBox.critical(self, "替换失败", str(exc))
+
+    def on_map_art_replaced(self, key: bytes, image: object) -> None:
+        """Refresh the cached thumbnail when another dialog replaces a map record."""
+        for index, entry in enumerate(self.map_art_entries):
+            if entry.key != key:
+                continue
+            self.map_art_entries[index] = MapArtEntry(entry.key, entry.key_text, image, entry.color_length)
+            self.populate_map_art_list()
+            break
+        self.status.showMessage(f"已替换 {key.decode('utf-8', errors='replace')}，保存后写回原存档")
 
     def on_map_art_batch_mode_changed(self, checked: bool) -> None:
         self.map_art_list.clearSelection()
@@ -172,7 +183,8 @@ class MapArtActionsMixin:
         send_action = menu.addAction("发送到玩家背包")
         menu.addSeparator()
         delete_action = menu.addAction("删除地图画")
-        chosen = menu.exec(self.map_art_list.mapToGlobal(pos))
+        self.more_functions_page.extend_menu(menu, "map_art.context_menu")
+        chosen = menu.exec(self.map_art_list.viewport().mapToGlobal(pos))
         if chosen == send_action:
             self.send_selected_map_art_to_player()
         elif chosen == delete_action:

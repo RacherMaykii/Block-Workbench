@@ -48,11 +48,7 @@ class ChunkPanel:
         more_button.setMinimumWidth(0)
         more_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         more_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        more_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        more_menu = QMenu(more_button)
-        biome_action = more_menu.addAction("生物群系修改")
-        biome_action.triggered.connect(self.host.open_biome_editor)
-        more_button.setMenu(more_menu)
+        more_button.clicked.connect(self.host.open_more_functions)
 
         sub_nav_layout.addWidget(clip_button, 1)
         sub_nav_layout.addWidget(more_button, 1)
@@ -79,6 +75,13 @@ class ChunkPanel:
         grid.addWidget(QLabel("选区尺寸"), 0, 1)
         grid.addWidget(self.host.selection_size_value, 1, 1)
         clip_layout.addWidget(selection_group)
+
+        self.host.plugin_actions_group = self.host._group("插件功能")
+        self.host.plugin_actions_layout = QVBoxLayout(self.host.plugin_actions_group)
+        self.host.plugin_actions_layout.setContentsMargins(10, 10, 10, 10)
+        self.host.plugin_actions_layout.setSpacing(8)
+        self.host.plugin_actions_group.setVisible(False)
+        clip_layout.addWidget(self.host.plugin_actions_group)
 
         self.host.load_chunk_map_button = self.host._action_button("加载区块地图", self.host.load_chunk_map, primary=True)
         self.host.export_button = QToolButton()

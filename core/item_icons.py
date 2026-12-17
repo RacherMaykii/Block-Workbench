@@ -3,13 +3,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .constants import APP_DIR, APP_WORKSPACE, ensure_app_dirs, VANILLA_ASSETS
+from .constants import ITEM_ICONS_CACHE, ensure_app_dirs, VANILLA_ASSETS
 from .texture_utils import find_texture_file, save_texture_as_png
 
 
 ITEM_TEXTURE_JSON = VANILLA_ASSETS / "item_texture.json"
 TERRAIN_TEXTURE_JSON = VANILLA_ASSETS / "terrain_texture.json"
-ICON_CACHE = APP_WORKSPACE / "item_icons"
+ICON_CACHE = ITEM_ICONS_CACHE
 
 _texture_data: dict | None = None
 _terrain_texture_data: dict | None = None

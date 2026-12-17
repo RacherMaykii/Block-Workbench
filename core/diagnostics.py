@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import platform
 import shutil
@@ -19,6 +18,8 @@ from typing import Any, Iterator
 
 from PySide6.QtCore import qVersion
 
+from .diagnostic_counters import KNOWN_COUNTERS
+from .diagnostic_privacy import _redact, hash_bytes, hash_text, safe_filename, safe_path_info
 from .constants import (
     APP_VERSION,
     APP_WORKSPACE,
@@ -37,239 +38,6 @@ from .constants import (
 
 MAX_LINES = 1200
 MAX_FILE_BYTES = 8 * 1024 * 1024
-SENSITIVE_KEYS_EXACT = {
-    "path",
-    "world_path",
-    "original_path",
-    "temp_path",
-    "output_path",
-    "backup_path",
-    "player_id",
-    "uuid",
-    "xuid",
-    "seed",
-    "raw",
-    "raw_value",
-    "nbt",
-    "colors",
-    "image",
-}
-SENSITIVE_KEY_SUFFIXES = ("_path", "_raw", "_raw_value", "_nbt", "_colors", "_image")
-KNOWN_COUNTERS = (
-    "cache_hit_chunks",
-    "cache_miss_chunks",
-    "dirty_chunks",
-    "missing_chunks",
-    "cache_hit_tiles",
-    "cache_miss_tiles",
-    "dirty_tiles",
-    "missing_tiles",
-    "tile_dirty_reason.cache_file_missing",
-    "tile_dirty_reason.fingerprint_missing",
-    "tile_dirty_reason.fingerprint_changed",
-    "tile_dirty_reason.sparse_position_region",
-    "tiles_to_rebuild",
-    "chunks_to_rebuild",
-    "chunks_covered_by_missing_tiles",
-    "chunks_total",
-    "tiles_total",
-    "avg_chunks_per_tile",
-    "rebuilt_chunks",
-    "db_changed_but_cache_reused",
-    "invalid_sparse_position_tiles",
-    "tiles_checked_for_fingerprint",
-    "tile_fingerprint_unchanged",
-    "tile_fingerprint_changed",
-    "tile_fingerprint_missing",
-    "cache_hit_tiles_initial",
-    "cache_hit_tiles_after_validation",
-    "subchunks_requested",
-    "subchunks_found",
-    "subchunks_palette_checked",
-    "subchunks_skipped_all_air_before_decode",
-    "subchunks_skipped_all_invalid_before_search",
-    "subchunks_block_indices_decoded",
-    "subchunks_entered_top_search",
-    "subchunks_decoded",
-    "subchunks_skipped_missing",
-    "subchunks_skipped_all_air",
-    "h3_indices_output_type",
-    "h3_indices_output_dtype",
-    "h3_indices_output_shape",
-    "h3_indices_numpy_ready_count",
-    "h3_indices_numpy_created_count",
-    "h3_indices_numpy_create_time",
-    "h3_indices_numpy_copy_count",
-    "h3_indices_numpy_view_count",
-    "chunks_early_stopped",
-    "columns_resolved_total",
-    "h4_columns_checked",
-    "h4_y_checks_total",
-    "h4_avg_y_checks_per_column",
-    "h4_max_y_checks_per_column",
-    "h4_all_air_subchunks_skipped",
-    "h4_palette_all_air_skipped",
-    "h4_numpy_fast_path_enabled",
-    "h4_numpy_fast_path_used",
-    "h4_numpy_fast_path_fallback",
-    "h4_numpy_fast_path_fallback_reasons",
-    "h4_numpy_indices_convert_time",
-    "h4_indices_already_numpy_count",
-    "h4_indices_asarray_count",
-    "h4_indices_copy_count",
-    "h4_indices_astype_count",
-    "h4_indices_reshape_count",
-    "h4_indices_transpose_count",
-    "h4_indices_no_copy_fast_path_count",
-    "h4_numpy_visible_mask_time",
-    "h4_visible_mask_alloc_count",
-    "h4_visible_mask_reuse_count",
-    "h4_visible_mask_skipped_all_air_palette",
-    "h4_visible_mask_skipped_all_invisible_palette",
-    "h4_visible_mask_single_visible_palette_fast_path",
-    "h4_visible_mask_buffer_reuse_enabled",
-    "h4_numpy_top_y_time",
-    "h4_top_y_algorithm",
-    "h4_top_y_argmax_time",
-    "h4_top_y_weighted_max_time",
-    "h4_top_y_bitmask_lookup_time",
-    "h4_top_y_lookup_build_time",
-    "h4_top_y_algorithm_fallback_count",
-    "h4_top_y_algorithm_fallback_reasons",
-    "h4_top_y_algorithm_compare_count",
-    "h4_top_y_algorithm_mismatch_count",
-    "h4_top_y_algorithm_selected_reason",
-    "h4_python_fallback_time",
-    "h4_numpy_result_columns",
-    "h4_numpy_empty_columns",
-    "h4_subchunks_processed_top_view",
-    "h4_subchunks_skipped_after_all_columns_found",
-    "h4_columns_found_by_numpy",
-    "h4_columns_remaining_for_lower_subchunks",
-    "h4_top_view_merge_time",
-    "h4_numpy_debug_compare_enabled",
-    "h4_numpy_debug_compared_subchunks",
-    "h4_numpy_debug_mismatch_subchunks",
-    "h4_numpy_debug_mismatch_columns",
-    "h5_resolve_color_calls",
-    "h5_top_block_color_requests",
-    "h5_palette_table_color_requests",
-    "h5_lazy_color_resolve_requests",
-    "h5_block_color_cache_requests",
-    "h5_block_color_cache_hits",
-    "h5_block_color_cache_misses",
-    "h5_resolve_color_calls_total",
-    "h5_resolve_color_calls_from_palette_build",
-    "h5_resolve_color_calls_from_top_view",
-    "h5_resolve_color_calls_from_layer_slice",
-    "h5_unique_block_states",
-    "h5_top_block_state_count",
-    "h5_slowest_block_color_resolve",
-    "h5_color_from_palette_table",
-    "h5_color_from_block_cache",
-    "h5_color_fallback",
-    "palette_cache_key_samples",
-    "palette_cache_hits",
-    "palette_cache_misses",
-    "palette_cache_scope",
-    "palette_cache_size",
-    "palette_cache_puts",
-    "palette_cache_hit_rate",
-    "palette_key_build_time",
-    "palette_cache_worker_count",
-    "palette_cache_merged_stats",
-    "palette_tables_cache_hits",
-    "palette_tables_cache_misses",
-    "palette_tables_cache_puts",
-    "palette_tables_cache_size",
-    "palette_tables_cache_hit_rate",
-    "palette_tables_build_time",
-    "palette_visible_table_build_time",
-    "palette_color_table_build_time",
-    "palette_color_table_lazy_enabled",
-    "palette_color_table_eager_build_count",
-    "palette_color_lazy_resolve_count",
-    "palette_color_lazy_cache_hits",
-    "palette_color_lazy_cache_misses",
-    "palette_color_lazy_unique_indices",
-    "palette_color_lazy_resolve_time",
-    "palette_color_eager_avoided_count",
-    "palette_tint_sensitive_entries",
-    "palette_unsafe_fallback_entries",
-    "block_color_cache_hits",
-    "block_color_cache_misses",
-    "block_color_cache_bypassed_tint_sensitive",
-    "tint_sensitive_total",
-    "tint_sensitive_cached",
-    "tint_sensitive_bypassed",
-    "tint_cache_hits",
-    "tint_cache_misses",
-    "tint_cache_key_mode",
-    "tint_fallback_reasons",
-    "tint_default_color_used",
-    "tint_biome_color_used",
-    "tint_fixed_color_used",
-    "tint_unsafe_fallback_used",
-    "render_mode",
-    "layer_y",
-    "cache_key_render_mode",
-    "cache_key_layer_y",
-    "cache_mode_compatible",
-    "cache_mode_mismatch_count",
-    "layer_cache_hit_tiles",
-    "layer_cache_miss_tiles",
-    "top_view_cache_hit_tiles",
-    "top_view_cache_miss_tiles",
-    "layer_slice_enabled",
-    "layer_slice_target_y",
-    "layer_slice_subchunk_y",
-    "layer_slice_local_y",
-    "layer_slice_numpy_used",
-    "layer_slice_missing_subchunks",
-    "layer_slice_indices_extract_time",
-    "layer_slice_color_map_time",
-    "layer_slice_color_lazy_used",
-    "layer_slice_unique_palette_indices",
-    "layer_slice_color_lazy_resolve_time",
-    "layer_slice_h4_not_used",
-    "layer_slice_tiles_rendered",
-    "layer_slice_cache_hit_tiles",
-    "layer_slice_cache_miss_tiles",
-    "world_size_chunks_total",
-    "world_size_tiles_total",
-    "world_size_avg_chunks_per_tile",
-    "world_size_level",
-    "render_plan_mode",
-    "render_plan_reason",
-    "render_order_mode",
-    "estimated_tiles_to_rebuild",
-    "estimated_chunks_to_rebuild",
-    "estimated_cache_hit_tiles",
-    "estimated_cache_miss_tiles",
-    "expected_slow_first_render",
-    "expected_fast_cache_load",
-    "h4_top_y_min",
-    "h4_top_y_max",
-    "h4_top_y_avg",
-    "h4_top_y_most_common",
-    "h4_top_y_histogram_summary",
-    "flat_world_like_detected",
-    "flat_world_like_confidence",
-    "tile_fingerprint_input_chunks",
-    "tile_fingerprint_input_records",
-    "tile_fingerprint_hash_bytes_estimated",
-    "tile_fingerprint_next_optimization_candidate",
-    "dirty_reason.index_missing",
-    "dirty_reason.cache_file_missing",
-    "dirty_reason.namespace_mismatch",
-    "dirty_reason.dimension_mismatch",
-    "dirty_reason.render_step_mismatch",
-    "dirty_reason.fingerprint_changed",
-    "dirty_reason.version_mismatch",
-    "dirty_reason.db_changed_but_cache_reused",
-    "dirty_reason.sparse_position_region",
-    "dirty_reason.unknown",
-)
 
 
 @dataclass
@@ -314,37 +82,6 @@ def _iso_timestamp() -> str:
 
 def _now_name() -> str:
     return datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-
-
-def hash_text(value: object, digest_size: int = 12) -> str:
-    text = "" if value is None else str(value)
-    return hashlib.blake2b(text.encode("utf-8", errors="replace"), digest_size=digest_size).hexdigest()
-
-
-def hash_bytes(value: bytes, digest_size: int = 12) -> str:
-    return hashlib.blake2b(value, digest_size=digest_size).hexdigest()
-
-
-def safe_filename(path: Path | str | None) -> str:
-    if not path:
-        return ""
-    return Path(path).name
-
-
-def safe_path_info(path: Path | str | None) -> dict[str, Any]:
-    if not path:
-        return {}
-    value = Path(path)
-    info = {"name": value.name, "path_hash": hash_text(str(value.resolve() if value.exists() else value))}
-    try:
-        if value.exists():
-            info["exists"] = True
-            info["size"] = value.stat().st_size if value.is_file() else directory_size_bytes(value)
-        else:
-            info["exists"] = False
-    except OSError:
-        info["exists"] = None
-    return info
 
 
 def set_world_context(**items: Any) -> None:
@@ -404,38 +141,6 @@ def _optional_version(module_name: str) -> str:
 
 def _should_write(level: str) -> bool:
     return _level_order.get(level, 20) >= _level_order.get(_log_level, 20)
-
-
-def _redact(value: Any) -> Any:
-    if isinstance(value, Path):
-        return safe_path_info(value)
-    if isinstance(value, bytes):
-        return {"bytes_len": len(value), "hash": hash_bytes(value)}
-    if isinstance(value, dict):
-        redacted: dict[str, Any] = {}
-        for key, child in value.items():
-            key_text = str(key)
-            lower = key_text.lower()
-            if lower in SENSITIVE_KEYS_EXACT or lower.endswith(SENSITIVE_KEY_SUFFIXES):
-                if "filename" in lower or lower.endswith("name"):
-                    redacted[key_text] = safe_filename(str(child))
-                elif isinstance(child, (str, Path)):
-                    redacted[key_text] = safe_path_info(child)
-                elif isinstance(child, bytes):
-                    redacted[key_text] = {"bytes_len": len(child), "hash": hash_bytes(child)}
-                else:
-                    redacted[key_text] = {"redacted": True, "hash": hash_text(child)}
-            else:
-                redacted[key_text] = _redact(child)
-        return redacted
-    if isinstance(value, (list, tuple, set)):
-        items = list(value)
-        if len(items) > 50:
-            return {"count": len(items), "sample": [_redact(item) for item in items[:20]]}
-        return [_redact(item) for item in items]
-    if isinstance(value, (str, int, float, bool)) or value is None:
-        return value
-    return str(value)
 
 
 def _base_record(level: str, module: str, stage: str, operation_id: str | None) -> dict[str, Any]:

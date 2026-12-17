@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QImage
 
 from .leveldb_backend import open_leveldb
+from .map_art_flags import apply_map_lock
 
 
 MAP_SIZE = 128
@@ -298,7 +299,7 @@ def _load_map_art_image_plain(world_path: Path, key: bytes) -> tuple[QImage, int
         db.close()
 
 
-def _replace_map_art_plain(world_path: Path, key: bytes, rgba_colors: bytes) -> None:
+def _replace_map_art_plain(world_path: Path, key: bytes, rgba_colors: bytes, lock_map: bool | None = None) -> None:
     if len(rgba_colors) != RGBA_COLOR_BYTES:
         raise ValueError("Replacement image must be 128x128 RGBA data.")
     db = open_leveldb(world_path / "db", create_if_missing=False)
@@ -307,7 +308,7 @@ def _replace_map_art_plain(world_path: Path, key: bytes, rgba_colors: bytes) -> 
         offset, length = _find_colors(value)
         if length != RGBA_COLOR_BYTES:
             raise ValueError("当前地图画不是 RGBA 格式，暂不能安全替换。")
-        patched = value[:offset] + rgba_colors + value[offset + length :]
+        patched = apply_map_lock(value[:offset] + rgba_colors + value[offset + length :], lock_map)
         db.put(key, patched)
     finally:
         db.close()
@@ -383,7 +384,7 @@ def load_map_art_image(world_path: Path, key: bytes) -> tuple[QImage, int]:
         raise
 
 
-def replace_map_art(world_path: Path, key: bytes, rgba_colors: bytes) -> None:
+def replace_map_art(world_path: Path, key: bytes, rgba_colors: bytes, lock_map: bool | None = None) -> None:
     started = perf_counter()
     operation_id = diagnostics.log_operation_start(
         "map_art_replace",
@@ -399,7 +400,7 @@ def replace_map_art(world_path: Path, key: bytes, rgba_colors: bytes) -> None:
         "map_art",
     )
     try:
-        _replace_map_art_plain(world_path, key, rgba_colors)
+        _replace_map_art_plain(world_path, key, rgba_colors, lock_map)
         diagnostics.log_operation_summary(
             operation_id,
             True,

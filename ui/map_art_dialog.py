@@ -5,6 +5,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -16,11 +17,12 @@ from PySide6.QtWidgets import (
 )
 
 from core.map_art import MAP_SIZE, image_to_rgba_colors
+from core.map_art_flags import item_locator_enabled
 from core.settings import default_dialog_directory
 
 
 class MapArtDialog(QDialog):
-    def __init__(self, key_text: str, image: QImage, parent=None) -> None:
+    def __init__(self, key_text: str, image: QImage, parent=None, item=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"地图画 - {key_text}")
         self.resize(760, 460)
@@ -44,6 +46,17 @@ class MapArtDialog(QDialog):
         preview_row.addWidget(self.replacement_label)
         root.addLayout(preview_row, 1)
 
+        self.lock_checkbox = QCheckBox("锁定地图画（游戏内不可再缩放或扩展）")
+        self.lock_checkbox.setChecked(True)
+        self.lock_checkbox.setToolTip("勾选后替换结果会写入锁定状态；取消勾选会解除锁定，地图可在制图台继续缩放。")
+        root.addWidget(self.lock_checkbox)
+
+        self.locator_checkbox = QCheckBox("定位地图画（显示玩家位置标记）")
+        self.locator_checkbox.setChecked(item_locator_enabled(item.raw) if item is not None else False)
+        self.locator_checkbox.setToolTip("勾选后该地图物品会在游戏中显示玩家位置标记；不勾选则为普通地图画。")
+        self.locator_checkbox.setVisible(item is not None)
+        root.addWidget(self.locator_checkbox)
+
         button_row = QHBoxLayout()
         export_button = QPushButton("导出地图画")
         export_button.setObjectName("panelButton")
@@ -62,6 +75,14 @@ class MapArtDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
+
+    @property
+    def lock_map(self) -> bool:
+        return self.lock_checkbox.isChecked()
+
+    @property
+    def locator_map(self) -> bool:
+        return self.locator_checkbox.isChecked()
 
     def _preview_panel(self, title: str, image: QImage | None) -> QFrame:
         panel = QFrame()

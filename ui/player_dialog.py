@@ -4,7 +4,7 @@ from pathlib import Path
 from time import perf_counter
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QPixmap
+from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
 
 from core import diagnostics
 from core.item_icons import icon_for_item
-from core.map_art import create_map_art, load_map_art_image
+from core.map_art import create_map_art, load_map_art_image, replace_map_art
+from core.map_art_flags import item_locator_enabled, set_item_locator
 from core.player_data import (
     InventoryItem,
     PlayerEntry,
@@ -215,18 +216,49 @@ class PlayerDialog(QDialog):
         if item.is_map:
             self.open_inventory_map(item)
             return
+        if item.name == "minecraft:empty_map":
+            QMessageBox.information(self, "空地图", "这是空白地图，还没有地图画内容；请先用“添加地图画”生成一张。")
+            return
         populate_nbt_tree(self.item_tree, item.name, item.raw, max_depth=4)
 
     def open_inventory_map(self, item: InventoryItem) -> None:
         for key in map_key_candidates(item):
             try:
                 image, _ = load_map_art_image(self.world_path, key)
-                dialog = MapArtDialog(key.decode("utf-8", errors="replace"), image, self)
-                dialog.exec()
-                return
             except Exception:
                 continue
+            self.edit_inventory_map(item, key, image)
+            return
         QMessageBox.information(self, "未找到地图画", "没有在当前存档中找到该物品对应的 map_* 地图画数据。")
+
+    def edit_inventory_map(self, item: InventoryItem, key: bytes, image: QImage) -> None:
+        dialog = MapArtDialog(key.decode("utf-8", errors="replace"), image, self, item=item)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if dialog.replacement_colors is None or dialog.replacement_image is None:
+            return
+        try:
+            replace_map_art(self.world_path, key, dialog.replacement_colors, lock_map=dialog.lock_map)
+        except Exception as exc:
+            QMessageBox.critical(self, "替换失败", str(exc))
+            return
+        locator_changed = item_locator_enabled(item.raw) != dialog.locator_map
+        if locator_changed:
+            set_item_locator(item.raw, dialog.locator_map)
+        self.notify_map_art_replaced(key, dialog.replacement_image)
+        if locator_changed:
+            self.populate_all()
+        lock_text = "已锁定" if dialog.lock_map else "未锁定"
+        locator_text = "定位" if dialog.locator_map else "非定位"
+        QMessageBox.information(
+            self, "替换完成", f"地图画已替换（{lock_text}，{locator_text}）；定位标记需保存玩家后生效。"
+        )
+
+    def notify_map_art_replaced(self, key: bytes, image: QImage) -> None:
+        parent = self.parent()
+        handler = getattr(parent, "on_map_art_replaced", None)
+        if callable(handler):
+            handler(key, image)
 
     def show_inventory_menu(self, pos) -> None:
         row = self.inventory_list.itemAt(pos)

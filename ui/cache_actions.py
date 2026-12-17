@@ -6,7 +6,7 @@ from PySide6.QtCore import QThread, Qt
 from PySide6.QtWidgets import QMessageBox, QProgressDialog
 
 from core.cache_manager import reset_cache_index
-from core.constants import BIOME_CACHE, CHUNK_LIBRARY, ITEM_ICONS_CACHE, LOG_DIR, MAP_CACHE, directory_size_bytes
+from core.constants import BIOME_CACHE, CHUNK_LIBRARY, ITEM_ICONS_ROOT, LOG_DIR, MAP_CACHE_ROOT, directory_size_bytes
 from core.settings import save_settings
 from ui.workers import CacheClearWorker, CacheSizeWorker
 
@@ -101,7 +101,7 @@ class CacheActionsMixin:
         else:
             size_bytes = int(sizes)
             biome_bytes = directory_size_bytes(BIOME_CACHE)
-            item_icons_bytes = directory_size_bytes(ITEM_ICONS_CACHE)
+            item_icons_bytes = directory_size_bytes(ITEM_ICONS_ROOT)
             library_bytes = directory_size_bytes(CHUNK_LIBRARY)
             log_bytes = directory_size_bytes(LOG_DIR)
         size_mb = size_bytes / (1024 * 1024)
@@ -142,13 +142,13 @@ class CacheActionsMixin:
         if hasattr(self, "refresh_cache_button"):
             self._set_button_available(self.refresh_cache_button, True)
         if hasattr(self, "clear_cache_button"):
-            self._set_button_available(self.clear_cache_button, directory_size_bytes(MAP_CACHE) > 0, "当前没有地图预览缓存可清除。")
+            self._set_button_available(self.clear_cache_button, directory_size_bytes(MAP_CACHE_ROOT) > 0, "当前没有地图预览缓存可清除。")
         if hasattr(self, "clear_chunk_library_button"):
             self._set_button_available(self.clear_chunk_library_button, directory_size_bytes(CHUNK_LIBRARY) > 0, "当前区块库为空。")
         if hasattr(self, "clear_biome_cache_button"):
             self._set_button_available(self.clear_biome_cache_button, directory_size_bytes(BIOME_CACHE) > 0, "当前没有生物群系缓存可清除。")
         if hasattr(self, "clear_item_icons_cache_button"):
-            self._set_button_available(self.clear_item_icons_cache_button, directory_size_bytes(ITEM_ICONS_CACHE) > 0, "当前没有物品图标缓存可清除。")
+            self._set_button_available(self.clear_item_icons_cache_button, directory_size_bytes(ITEM_ICONS_ROOT) > 0, "当前没有物品图标缓存可清除。")
         if hasattr(self, "cleanup_logs_button"):
             self._set_button_available(self.cleanup_logs_button, directory_size_bytes(LOG_DIR) > 0, "当前没有旧日志可清理。")
         self.status.showMessage(f"缓存大小计算失败：{message}")
@@ -156,7 +156,7 @@ class CacheActionsMixin:
     def clear_map_preview_cache(self) -> None:
         if self._thread_is_running(self.cache_clear_thread):
             return
-        size_bytes = directory_size_bytes(MAP_CACHE)
+        size_bytes = directory_size_bytes(MAP_CACHE_ROOT)
         if size_bytes <= 0:
             self.refresh_cache_info()
             return
@@ -164,7 +164,7 @@ class CacheActionsMixin:
         result = QMessageBox.question(self, "清除地图缓存", f"确定清除地图预览缓存吗？\n当前占用约 {size_mb:.2f} MB。")
         if result != QMessageBox.StandardButton.Yes:
             return
-        self.start_cache_clear_worker(MAP_CACHE, "地图缓存", reset_index=True)
+        self.start_cache_clear_worker(MAP_CACHE_ROOT, "地图缓存", reset_index=True)
 
     def clear_chunk_library(self) -> None:
         if self._thread_is_running(self.cache_clear_thread):
@@ -205,7 +205,7 @@ class CacheActionsMixin:
     def clear_item_icons_cache(self) -> None:
         if self._thread_is_running(self.cache_clear_thread):
             return
-        size_bytes = directory_size_bytes(ITEM_ICONS_CACHE)
+        size_bytes = directory_size_bytes(ITEM_ICONS_ROOT)
         if size_bytes <= 0:
             self.refresh_cache_info()
             return
@@ -217,7 +217,7 @@ class CacheActionsMixin:
         )
         if result != QMessageBox.StandardButton.Yes:
             return
-        self.start_cache_clear_worker(ITEM_ICONS_CACHE, "物品图标缓存", reset_index=False)
+        self.start_cache_clear_worker(ITEM_ICONS_ROOT, "物品图标缓存", reset_index=False)
 
     def start_cache_clear_worker(self, root: Path, display_name: str, reset_index: bool = False) -> None:
         self._cache_clear_reset_index = reset_index

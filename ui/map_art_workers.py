@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from .worker_common import *  # noqa: F403
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from core.map_art import build_map_art_cleanup_plan, scan_map_art
+
 
 class MapArtScanWorker(QObject):
     progress = Signal(int, str)

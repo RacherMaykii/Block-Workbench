@@ -6,7 +6,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from PySide6.QtCore import QEvent, QPoint, QTimer, QSize, QThread, Qt, QUrl
-from PySide6.QtGui import QAction, QActionGroup, QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QIcon, QKeySequence, QPainter, QPainterPath, QPen, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QAbstractItemView,
@@ -86,6 +86,7 @@ from ui.helpers import (
     thread_is_running,
 )
 from ui.map_view import MapView
+from ui.more_functions_page import MoreFunctionsPage
 from ui.nbt_tree import apply_tree_item_edit, populate_nbt_tree
 from ui.player_actions import PlayerActionsMixin
 from ui.player_panel import PlayerPanel
@@ -118,6 +119,8 @@ class MainWindow(
 ):
     def __init__(self) -> None:
         super().__init__()
+        from ui.wheel_guard import install_form_wheel_guard
+        install_form_wheel_guard()
         ensure_app_dirs()
         self.setWindowTitle("Block Workbench / 方块工坊")
         self.resize(1360, 860)
@@ -201,8 +204,8 @@ class MainWindow(
         self.settings_panel_builder = SettingsPanel(self)
         self.world_tools_panel_builder = WorldToolsPanel(self)
 
-        self._build_actions()
-        self._build_menu_bar()
+        self.export_png_action = QAction("导出 PNG...", self)
+        self.export_png_action.triggered.connect(self.export_png)
         self._build_shell()
         self._build_status_overlay()
         self._build_shortcuts()
@@ -242,83 +245,11 @@ class MainWindow(
         elif clicked is star_button:
             QDesktopServices.openUrl(QUrl(REPOSITORY_URL))
 
-    def _build_actions(self) -> None:
-        self.open_action = QAction("打开存档", self)
-        self.open_action.triggered.connect(self.open_world)
-        self.save_action = QAction("保存回原存档", self)
-        self.save_action.triggered.connect(self.save_world)
-        self.save_as_action = QAction("另存为", self)
-        self.save_as_action.triggered.connect(self.save_world_as)
-        self.copy_action = QAction("复制选区到区块库", self)
-        self.copy_action.triggered.connect(self.copy_selection)
-        self.paste_action = QAction("粘贴当前区块包", self)
-        self.paste_action.triggered.connect(self.paste_current_package)
-        self.delete_selection_action = QAction("删除选区", self)
-        self.delete_selection_action.triggered.connect(self.delete_selection)
-        self.clear_selection_action = QAction("清除选择", self)
-        self.clear_selection_action.triggered.connect(self.clear_all_selection_state)
-        self.export_png_action = QAction("导出 PNG...", self)
-        self.export_png_action.triggered.connect(self.export_png)
-
-        self.open_page_action = QAction("存档", self, checkable=True)
-        self.chunk_page_action = QAction("区块操作", self, checkable=True)
-        self.map_art_page_action = QAction("地图画", self, checkable=True)
-        self.player_page_action = QAction("玩家", self, checkable=True)
-        self.world_page_action = QAction("世界工具", self, checkable=True)
-        self.settings_page_action = QAction("设置", self, checkable=True)
-        self.page_action_group = QActionGroup(self)
-        for action in (
-            self.open_page_action,
-            self.chunk_page_action,
-            self.map_art_page_action,
-            self.player_page_action,
-            self.world_page_action,
-            self.settings_page_action,
-        ):
-            self.page_action_group.addAction(action)
-        self.open_page_action.triggered.connect(lambda: self.switch_module(0))
-        self.chunk_page_action.triggered.connect(lambda: self.switch_module(1))
-        self.map_art_page_action.triggered.connect(lambda: self.switch_module(2))
-        self.player_page_action.triggered.connect(lambda: self.switch_module(3))
-        self.world_page_action.triggered.connect(lambda: self.switch_module(4))
-        self.settings_page_action.triggered.connect(lambda: self.switch_module(5))
-        self.open_page_action.setChecked(True)
-
     def _build_shortcuts(self) -> None:
         self.biome_undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
         self.biome_undo_shortcut.activated.connect(self.undo_biome_edit)
         self.biome_redo_shortcut = QShortcut(QKeySequence.StandardKey.Redo, self)
         self.biome_redo_shortcut.activated.connect(self.redo_biome_edit)
-
-    def _build_menu_bar(self) -> None:
-        file_menu = self.menuBar().addMenu("存档")
-        file_menu.addAction(self.open_action)
-        file_menu.addAction(self.save_action)
-        file_menu.addAction(self.save_as_action)
-
-        chunk_menu = self.menuBar().addMenu("区块操作")
-        chunk_menu.addAction(self.chunk_page_action)
-        chunk_menu.addSeparator()
-        chunk_menu.addAction(self.copy_action)
-        chunk_menu.addAction(self.paste_action)
-        chunk_menu.addAction(self.delete_selection_action)
-        chunk_menu.addAction(self.clear_selection_action)
-        chunk_menu.addSeparator()
-        chunk_menu.addAction(self.export_png_action)
-
-        map_art_menu = self.menuBar().addMenu("地图画")
-        map_art_menu.addAction(self.map_art_page_action)
-
-        player_menu = self.menuBar().addMenu("玩家")
-        player_menu.addAction(self.player_page_action)
-
-        module_menu = self.menuBar().addMenu("功能模块")
-        module_menu.addAction(self.open_page_action)
-        module_menu.addAction(self.chunk_page_action)
-        module_menu.addAction(self.map_art_page_action)
-        module_menu.addAction(self.player_page_action)
-        module_menu.addAction(self.world_page_action)
-        module_menu.addAction(self.settings_page_action)
 
     def _build_shell(self) -> None:
         root = QWidget()
@@ -356,32 +287,33 @@ class MainWindow(
         header_layout.addStretch(1)
 
         # 右侧模块按钮
-        self.module_buttons: list[QPushButton] = []
+        self.module_buttons: list[QToolButton] = []
         module_container = QFrame()
         module_container.setObjectName("moduleContainer")
-        module_container_layout = QHBoxLayout(module_container)
+        module_container_layout = self.module_layout = QHBoxLayout(module_container)
         module_container_layout.setContentsMargins(0, 0, 0, 0)
         module_container_layout.setSpacing(8)
         module_container_layout.addStretch()
 
+        icons = RESOURCES / "app_icons"
+        plugin_icon = RESOURCES / "ui_icons/plugin_box.svg"
         module_info = [
-            ("存档", "chest_close_s.png"),
-            ("区块操作", "chunk_s.png"),
-            ("地图画", "map_s.png"),
-            ("玩家", "Player_Head_s.png"),
-            ("世界工具", "Jigsaw_Block_s.png"),
-            ("设置", "command_block_s.png"),
+            ("存档", icons / "chest_close_s.png"),
+            ("区块操作", icons / "chunk_s.png"),
+            ("地图画", icons / "map_s.png"),
+            ("玩家", icons / "Player_Head_s.png"),
+            ("世界工具", icons / "Jigsaw_Block_s.png"),
+            ("插件", plugin_icon),
+            ("设置", icons / "command_block_s.png"),
         ]
-        for index, (text, icon_name) in enumerate(module_info):
+        for index, (text, icon_path) in enumerate(module_info):
             button = QToolButton()
             button.setText(text)
             button.setCheckable(True)
             button.setObjectName("moduleButton")
             button.setToolTip(text)
             button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-            icon_path = RESOURCES / "app_icons" / icon_name
-            if icon_path.exists():
-                button.setIcon(QIcon(str(icon_path)))
+            button.setIcon(QIcon(str(icon_path)))
             button.clicked.connect(lambda checked=False, page=index: self.switch_module(page))
             module_container_layout.addWidget(button)
             self.module_buttons.append(button)
@@ -404,6 +336,8 @@ class MainWindow(
         self.side_stack.addWidget(self._scrollable_panel(self._build_map_art_side_page()))
         self.side_stack.addWidget(self._scrollable_panel(self._build_player_side_page()))
         self.side_stack.addWidget(self._scrollable_panel(self._build_world_tools_page()))
+        self.plugin_side = self._panel_page("插件")
+        self.plugins_index = self.side_stack.addWidget(self._scrollable_panel(self.plugin_side))
         self.side_stack.addWidget(self._scrollable_panel(self._build_settings_page()))
         body.addWidget(self.side_stack)
 
@@ -446,16 +380,21 @@ class MainWindow(
                 break
         self.precision_combo.currentIndexChanged.connect(self.on_precision_changed)
         map_bar_layout.addWidget(self.precision_combo)
+        self.plugin_toolbar = QHBoxLayout()
+        map_bar_layout.addLayout(self.plugin_toolbar)
         center_layout.addWidget(map_bar)
         center_layout.addWidget(self.map_view, 1)
         self.chunk_center_stack = QStackedWidget()
         self.chunk_center_stack.addWidget(center_panel)
         self.chunk_center_stack.addWidget(self._build_biome_center_page())
+        self.more_functions_page = MoreFunctionsPage(self)
+        self.chunk_center_stack.addWidget(self.more_functions_page)
         self.center_stack.addWidget(self.chunk_center_stack)
         self.center_stack.addWidget(self._build_map_art_center_page())
         self.center_stack.addWidget(self._build_player_center_page())
         self.center_stack.addWidget(self._build_world_tools_center_page())
-        self.center_stack.addWidget(self._build_settings_center_page())
+        self.center_stack.addWidget(self.more_functions_page.workspace)
+        self.settings_index = self.center_stack.addWidget(self._build_settings_center_page())
         body.addWidget(self.center_stack, 1)
 
         self.right_stack = QStackedWidget()
@@ -494,6 +433,20 @@ class MainWindow(
 
     def _build_biome_right_panel(self) -> QWidget:
         return self.biome_panel_builder.build_right_panel()
+
+    def open_more_functions(self) -> None:
+        if self._thread_is_running(self.biome_apply_thread) or self._thread_is_running(self.biome_load_thread):
+            self.status.showMessage("请等待生物群系任务结束后再切换。")
+            return
+        if self.biome_view.has_changes():
+            self.save_biome_draft(quiet=True)
+        self.switch_module(1)
+        self.chunk_center_stack.setCurrentWidget(self.more_functions_page)
+        self.chunk_side_stack.setCurrentIndex(0)
+        self.chunk_clip_button.setChecked(False)
+        self.chunk_more_button.setChecked(True)
+        self.right_stack.setVisible(False)
+        self.status.showMessage("更多功能：生物群系修改与区块插件")
 
     def _build_archive_page(self) -> QWidget:
         return self.archive_panel_builder.build_page()
@@ -836,28 +789,21 @@ class MainWindow(
         self.status.addPermanentWidget(self.coord_label)
         self.status.addPermanentWidget(self.progress)
 
-    def switch_module(self, index: int) -> None:
+    def switch_module(self, index: int, *, workspace=False) -> None:
+        if not workspace:
+            self.more_functions_page.leave()
+        self.side_stack.setVisible(not workspace)
         if hasattr(self, "side_stack"):
             self.side_stack.setCurrentIndex(index)
         if hasattr(self, "center_stack"):
             self.center_stack.setCurrentIndex(index)
         if hasattr(self, "right_stack"):
-            self.right_stack.setVisible(index == 1)
+            self.right_stack.setVisible(index == 1 and self.chunk_center_stack.currentIndex() < 2)
             if index == 1 and hasattr(self, "chunk_center_stack"):
                 self.right_stack.setCurrentIndex(1 if self.chunk_center_stack.currentIndex() == 1 else 0)
         if hasattr(self, "module_buttons"):
             for button_index, button in enumerate(self.module_buttons):
                 button.setChecked(button_index == index)
-        actions = (
-            self.open_page_action,
-            self.chunk_page_action,
-            self.map_art_page_action,
-            self.player_page_action,
-            self.world_page_action,
-            self.settings_page_action,
-        )
-        if 0 <= index < len(actions):
-            actions[index].setChecked(True)
         self.update_actions()
 
 
@@ -914,14 +860,6 @@ class MainWindow(
         def needs_world_reason() -> str:
             return base_reason() or "请先打开一个存档。"
 
-        self.open_action.setEnabled(can_open)
-        self.save_action.setEnabled(can_save)
-        self.save_action.setText("保存回原存档" if session_safe_mode or not is_open else "直接模式：无需保存")
-        self.save_as_action.setEnabled(can_save_as)
-        self.copy_action.setEnabled(can_copy)
-        self.paste_action.setEnabled(can_paste)
-        self.delete_selection_action.setEnabled(can_delete)
-        self.clear_selection_action.setEnabled(can_clear)
         self.export_png_action.setEnabled(can_export)
 
         self._set_button_available(self.open_button, can_open, base_reason() or "当前无法打开新存档。")
@@ -945,7 +883,7 @@ class MainWindow(
         self._set_button_available(self.clear_selection_button, can_clear, base_reason() or ("请先打开一个存档。" if not is_open else "当前没有选区或区块库选择可清除。"))
         self._set_button_available(self.export_button, can_export, base_reason(allow_rendering=False) or ("请先加载区块地图。" if not has_map else "当前不能导出图像。"))
         if hasattr(self, "chunk_more_button"):
-            self._set_button_available(self.chunk_more_button, is_open and not self.loading and not chunk_operation_busy and not biome_busy, base_reason() or "请先打开一个存档。")
+            self._set_button_available(self.chunk_more_button, not self.loading and not chunk_operation_busy and not biome_busy, base_reason())
         if hasattr(self, "load_biome_button"):
             self._set_button_available(self.load_biome_button, is_open and not self.loading and not chunk_operation_busy and not biome_busy, base_reason() or "请先打开一个存档。")
         if hasattr(self, "save_biome_draft_button"):
@@ -967,6 +905,7 @@ class MainWindow(
         self._set_button_available(self.restore_level_button, is_open and self.level_info is not None and self.level_info_default_bytes is not None and not self.loading and not chunk_operation_busy, base_reason() or ("请先打开一个存档。" if not is_open else "没有可恢复的已加载默认值。"))
         self.library_list.setEnabled(is_open and has_map and not self.loading and not chunk_operation_busy and not biome_busy)
         self._update_selection_metrics()
+        self.more_functions_page.update_availability()
 
         if hasattr(self, "archive_button"):
             icon_name = "chest_open_s.png" if is_open else "chest_close_s.png"
@@ -1152,7 +1091,15 @@ class MainWindow(
             return
         self.open_session_only(world)
 
+    def _plugin_tasks_pending(self) -> bool:
+        if self.more_functions_page.tasks_running():
+            QMessageBox.information(self, "插件正在运行", "请先等待插件任务完成或取消任务，再切换或保存存档。")
+            return True
+        return False
+
     def open_session_only(self, world: Path) -> None:
+        if self._plugin_tasks_pending():
+            return
         progress_dialog: QProgressDialog | None = None
         try:
             if not self.stop_worker():
@@ -1209,6 +1156,8 @@ class MainWindow(
     def load_chunk_map(self) -> None:
         if not self.session or not self.session.info:
             QMessageBox.warning(self, "无法加载", "请先打开一个存档。")
+            return
+        if not self.resource_pack_panel.prompt_if_needed():
             return
         if self._thread_is_running(self.map_art_thread):
             self.map_art_thread.quit()
@@ -1502,7 +1451,8 @@ class MainWindow(
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self.update_library_icon_size()
+        if hasattr(self, "more_functions_page"):
+            self.more_functions_page.layout_pins()
         self.update_map_art_icon_size()
 
     def eventFilter(self, watched, event) -> bool:
@@ -1515,7 +1465,6 @@ class MainWindow(
                 return True
         if hasattr(self, "library_list") and watched is self.library_list.viewport() and event.type() == QEvent.Type.Resize:
             self.update_library_icon_size()
-            self.refresh_library()
         if hasattr(self, "map_art_list") and watched is self.map_art_list.viewport() and event.type() == QEvent.Type.Resize:
             self.update_map_art_icon_size()
             self.populate_map_art_list()
@@ -1582,6 +1531,8 @@ class MainWindow(
         return box.clickedButton() is continue_button
 
     def save_world(self) -> None:
+        if self._plugin_tasks_pending():
+            return
         if not self.session:
             return
         if self.session.info and not self.session.info.safe_operation_mode:
@@ -1600,6 +1551,7 @@ class MainWindow(
             self.set_loading(True, "正在保存")
             progress_dialog = self._show_modal_progress("保存存档", "正在保存回原存档...")
             self.session.save_to_original()
+            self.more_functions_page.broadcast("on_world_saved")
             if progress_dialog is not None:
                 progress_dialog.close()
             self.set_loading(False)
@@ -1613,6 +1565,8 @@ class MainWindow(
                 self.save_world_as()
 
     def save_world_as(self) -> None:
+        if self._plugin_tasks_pending():
+            return
         if not self.session or not self.session.info:
             return
         if self.rendering:
@@ -1621,7 +1575,7 @@ class MainWindow(
                 return
             self.rendering = False
             self.progress.setVisible(False)
-        destination = QFileDialog.getExistingDirectory(self, "选择另存为目录", self._dialog_directory("save_as_dir"))
+        destination = QFileDialog.getExistingDirectory(self, "选择父目录（将新建存档文件夹，重名自动编号）", self._dialog_directory("save_as_dir"))
         if not destination:
             return
         self._remember_dialog_path("save_as_dir", destination)
@@ -1630,12 +1584,13 @@ class MainWindow(
         save_as_dialog: QProgressDialog | None = None
         try:
             self.set_loading(True, "正在另存为")
-            save_as_dialog = self._show_modal_progress("另存为", "正在复制到选定目录...")
-            self.session.save_as(Path(destination))
-            if save_as_dialog is not None:
-                save_as_dialog.close()
+            save_as_dialog = self._show_modal_progress("另存为", "正在新建存档文件夹并复制...")
+            saved = self.session.save_as(Path(destination))
+            self.more_functions_page.broadcast("on_world_saved")
+            save_as_dialog.close()
             self.set_loading(False)
-            QMessageBox.information(self, "保存完成", "已另存为选定目录。")
+            note = "后续保存将写入这个新存档。" if self.session.info.safe_operation_mode else "直接操作模式仍在编辑原存档。"
+            QMessageBox.information(self, "保存完成", f"已新建存档文件夹：\n{saved}\n\n{note}")
             self.update_actions()
         except Exception as save_exc:
             if save_as_dialog is not None:
@@ -1644,6 +1599,21 @@ class MainWindow(
             QMessageBox.critical(self, "另存为失败", str(save_exc))
 
     def closeEvent(self, event) -> None:
+        if self.resource_pack_panel.job is not None:
+            self.resource_pack_panel.stop()
+            self.status.showMessage("正在取消资源安装，请稍后再退出。")
+            event.ignore()
+            return
+        plugins = self.more_functions_page
+        if plugins.tasks_running():
+            QMessageBox.information(self, "插件正在运行", "请先等待插件任务完成或取消任务，再退出程序。")
+            event.ignore()
+            return
+        if not plugins.center.can_leave() or not all(plugins.can_release(pid, closing=True) for pid in tuple(plugins.pages)):
+            event.ignore()
+            return
+        for pid in tuple(plugins.pages):
+            plugins._discard_plugin_cache(pid)
         self.stop_worker()
         if self._thread_is_running(self.map_art_thread):
             self.map_art_thread.quit()

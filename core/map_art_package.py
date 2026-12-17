@@ -27,15 +27,30 @@ class MapArtPackageAsset:
 
 
 @dataclass(frozen=True)
+class MapArtPackageLogicalMap:
+    """One named in-game map item, which may share pixels with another item."""
+
+    asset_id: str
+    name: str
+    path: str
+    group: str
+    order: int
+
+
+@dataclass(frozen=True)
 class MapArtPackage:
     path: Path
     source_line: str
     assets: tuple[MapArtPackageAsset, ...]
-    logical_count: int
+    logical_maps: tuple[MapArtPackageLogicalMap, ...]
 
     @property
     def unique_count(self) -> int:
         return len(self.assets)
+
+    @property
+    def logical_count(self) -> int:
+        return len(self.logical_maps)
 
     @property
     def duplicate_count(self) -> int:
@@ -43,7 +58,7 @@ class MapArtPackage:
 
     @property
     def chest_count(self) -> int:
-        return (self.unique_count + 26) // 27
+        return (self.logical_count + 26) // 27
 
 
 def _safe_member_name(value: object) -> str:
@@ -158,13 +173,56 @@ def load_map_art_package(path: Path) -> MapArtPackage:
             seen_files.add(file_name)
 
         assets.sort(key=lambda asset: (asset.order, asset.file))
-        deduplication = manifest.get("deduplication")
-        logical_count = len(assets)
-        if isinstance(deduplication, dict):
-            try:
-                logical_count = max(len(assets), int(deduplication.get("logicalCount", len(assets))))
-            except (TypeError, ValueError):
-                pass
+        assets_by_id = {asset.asset_id: asset for asset in assets}
+
+        # v1 originally contained only ``assets``.  In that format every pixel
+        # asset is also one in-game item.  Newer v1 manifests optionally carry
+        # ``maps`` so several named map items can safely point to one asset.
+        raw_maps = manifest.get("maps")
+        logical_maps: list[MapArtPackageLogicalMap] = []
+        if raw_maps is None:
+            logical_maps = [
+                MapArtPackageLogicalMap(
+                    asset_id=asset.asset_id,
+                    name=asset.name,
+                    path=asset.file,
+                    group=asset.group,
+                    order=asset.order,
+                )
+                for asset in assets
+            ]
+        else:
+            if not isinstance(raw_maps, list) or not raw_maps:
+                raise ValueError("maps 必须是至少包含一个逻辑地图条目的数组。")
+            if len(raw_maps) > 110592:
+                raise ValueError("单个地图画包最多允许 110592 个逻辑地图条目。")
+            for index, raw in enumerate(raw_maps, 1):
+                item = _require_dict(raw, f"maps[{index - 1}]")
+                explicit_asset_id = str(item.get("assetId") or "").lower()
+                pixels_hash = str(item.get("sha256Pixels") or "").lower()
+                legacy_id = str(item.get("id") or "").lower()
+                asset_id = explicit_asset_id or pixels_hash or legacy_id
+                if not asset_id:
+                    raise ValueError(f"maps[{index - 1}] 缺少 assetId。")
+                if explicit_asset_id and pixels_hash and pixels_hash != explicit_asset_id:
+                    raise ValueError(f"maps[{index - 1}] 的 assetId 与 sha256Pixels 不一致。")
+                # Early v1 export wrote ``maps: assets``.  Its ``id`` is the
+                # pixel hash and it has no assetId/path, so retain that shape.
+                if not explicit_asset_id and pixels_hash and legacy_id and legacy_id != pixels_hash:
+                    raise ValueError(f"maps[{index - 1}] 的 id 与 sha256Pixels 不一致。")
+                asset = assets_by_id.get(asset_id)
+                if asset is None:
+                    raise ValueError(f"maps[{index - 1}] 引用了不存在的 assetId：{asset_id}")
+                logical_maps.append(
+                    MapArtPackageLogicalMap(
+                        asset_id=asset.asset_id,
+                        name=str(item.get("name") or asset.name),
+                        path=_safe_member_name(item.get("path") or item.get("file") or asset.file),
+                        group=str(item.get("group") or asset.group),
+                        order=int(item.get("order") or index),
+                    )
+                )
+            logical_maps.sort(key=lambda item: (item.order, item.path, item.name))
         source = manifest.get("source")
         source_line = str(source.get("lineName") or "") if isinstance(source, dict) else ""
-        return MapArtPackage(path, source_line, tuple(assets), logical_count)
+        return MapArtPackage(path, source_line, tuple(assets), tuple(logical_maps))

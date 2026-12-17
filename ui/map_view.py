@@ -14,6 +14,7 @@ from core.map_renderer import grass_fill_color
 class MapView(QGraphicsView):
     chunkHovered = Signal(int, int, int, int)
     selectionChanged = Signal(int)
+    pluginMenuRequested = Signal(QPoint)
     pastePositionChanged = Signal(int, int)
 
     def __init__(self) -> None:
@@ -32,6 +33,7 @@ class MapView(QGraphicsView):
         self.hidden_chunks: set[tuple[int, int]] = set()
         self.protected_chunks: set[tuple[int, int]] = set()
         self.chunk_pixels = CHUNK_PIXELS
+        self.plugin_maps = []
         self.map_bounds: tuple[int, int, int, int] | None = None
         self.selected: set[tuple[int, int]] = set()
         self.selection_items: dict[tuple[int, int], QGraphicsRectItem] = {}
@@ -66,6 +68,11 @@ class MapView(QGraphicsView):
                 y += tile
             x += tile
 
+    def drawForeground(self, painter, rect):
+        super().drawForeground(painter, rect)
+        for overlay in self.plugin_maps:
+            overlay.draw(painter, rect)
+
     def reset(self) -> None:
         self.resetTransform()
         self.scene().clear()
@@ -82,6 +89,9 @@ class MapView(QGraphicsView):
         self.paste_anchor = None
         self.paste_preview = None
         self.map_bounds = None
+        for overlay in tuple(self.plugin_maps):
+            overlay.clear()
+            overlay.events.emit("map_reset")
         self.selectionChanged.emit(0)
 
     def set_scene_bounds(self, bounds: tuple[int, int, int, int]) -> None:
@@ -410,6 +420,7 @@ class MapView(QGraphicsView):
             return
         if event.button() == Qt.MouseButton.RightButton:
             self.panning = True
+            self.pan_origin = event.pos()
             self.pan_last_pos = event.pos()
             self.setCursor(Qt.CursorShape.ArrowCursor)
             event.accept()
@@ -421,12 +432,16 @@ class MapView(QGraphicsView):
         block_x = chunk[0] * 16
         block_z = chunk[1] * 16
         self.chunkHovered.emit(chunk[0], chunk[1], block_x, block_z)
+        for overlay in tuple(self.plugin_maps):
+            overlay.pointer("map_move", event.position().toPoint())
         if self.drag_start_chunk and (event.pos() - self.press_pos).manhattanLength() > 4:
             self.dragging_selection = True
             self._set_drag_preview(chunk)
         elif self.drag_start_chunk is None:
             self._set_hover_chunk(chunk)
         if self.panning:
+            if self.pan_origin is not None and (event.pos() - self.pan_origin).manhattanLength() > 4:
+                self.pan_origin = None
             delta = event.pos() - self.pan_last_pos
             self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - delta.x())
             self.verticalScrollBar().setValue(self.verticalScrollBar().value() - delta.y())
@@ -438,6 +453,7 @@ class MapView(QGraphicsView):
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton and self.drag_start_chunk is not None:
             end_chunk = self._chunk_at_view_pos(event.pos())
+            clicked = not self.dragging_selection
             if self.dragging_selection:
                 self._apply_drag_rect(end_chunk)
             else:
@@ -447,12 +463,17 @@ class MapView(QGraphicsView):
             self.dragging_selection = False
             self._clear_drag_preview()
             self._set_hover_chunk(end_chunk)
+            if clicked:
+                for overlay in tuple(self.plugin_maps):
+                    overlay.pointer("map_click", event.position().toPoint())
             self.setDragMode(QGraphicsView.DragMode.NoDrag)
             event.accept()
             return
         if event.button() == Qt.MouseButton.RightButton and self.panning:
             self.panning = False
             self.setCursor(Qt.CursorShape.ArrowCursor)
+            if self.pan_origin is not None and (event.pos() - self.pan_origin).manhattanLength() <= 4:
+                self.pluginMenuRequested.emit(event.globalPosition().toPoint())
             event.accept()
             return
         super().mouseReleaseEvent(event)

@@ -181,11 +181,13 @@ class WorldToolsActionsMixin:
         result = QMessageBox.question(self, f"导出{label}", f"确定导出 {len(records)} 条{label}记录列表吗？")
         if result != QMessageBox.StandardButton.Yes:
             return
-        path, _ = QFileDialog.getSaveFileName(self, f"导出{label}", f"{label}.json", "JSON 文件 (*.json)")
+        default_path = Path(self._dialog_directory("world_tools_export_dir")) / f"{label}.json"
+        path, _ = QFileDialog.getSaveFileName(self, f"导出{label}", str(default_path), "JSON 文件 (*.json)")
         if not path:
             return
         if not path.lower().endswith(".json"):
             path += ".json"
+        self._remember_dialog_path("world_tools_export_dir", path)
         try:
             export_records_json(Path(path), records)
             self.status.showMessage(f"已导出{label}记录列表")

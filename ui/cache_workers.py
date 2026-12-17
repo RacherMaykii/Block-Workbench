@@ -1,6 +1,20 @@
 from __future__ import annotations
 
-from .worker_common import *  # noqa: F403
+import os
+import shutil
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from core.constants import (
+    BIOME_CACHE,
+    CHUNK_LIBRARY,
+    ITEM_ICONS_ROOT,
+    MAP_CACHE_ROOT,
+    LOG_DIR,
+    directory_size_bytes,
+)
+
 
 class CacheClearWorker(QObject):
     progress = Signal(int, str)
@@ -60,9 +74,9 @@ class CacheSizeWorker(QObject):
         try:
             self.finished.emit(
                 {
-                    "map_cache": cache_size_bytes(),
+                    "map_cache": directory_size_bytes(MAP_CACHE_ROOT),
                     "biome_cache": directory_size_bytes(BIOME_CACHE),
-                    "item_icons": directory_size_bytes(ITEM_ICONS_CACHE),
+                    "item_icons": directory_size_bytes(ITEM_ICONS_ROOT),
                     "chunk_library": directory_size_bytes(CHUNK_LIBRARY),
                     "logs": directory_size_bytes(LOG_DIR),
                 }

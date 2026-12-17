@@ -1,0 +1,65 @@
+{
+  "schema": "block-workbench/block-template-profiles/v1",
+  "profiles": [
+    {
+      "id": "bedrock-1.21.90",
+      "last_opened_with_version": [
+        1,
+        21,
+        90,
+        0,
+        0
+      ],
+      "template_file": "bedrock-1.21.90.json",
+      "template_sha256": "bfef19418de97aafb7b30d62485a541103cde8865f82521afc5df824020f2fa7",
+      "source_game_version": "1.21.90",
+      "palette_sha256": "428fb7a722ee14eb3ef67a5bd4448fdebfcfeb0d614911405b999eeb4c3de99f",
+      "source_commit": "a8996250ec2b7512072a6b68470a75e9235be955",
+      "source_url": "https://raw.githubusercontent.com/CloudburstMC/Data/a8996250ec2b7512072a6b68470a75e9235be955/block_palette.nbt",
+      "license_file": "CloudburstMC-Data-LICENSE",
+      "license_source_url": "https://raw.githubusercontent.com/CloudburstMC/Data/master/LICENSE",
+      "license_note": "License retrieved from the current repository; the same path at the pinned historical commit returned HTTP 404.",
+      "protocol_version": 818
+    },
+    {
+      "id": "bedrock-1.21.130",
+      "last_opened_with_version": [
+        1,
+        21,
+        130,
+        0,
+        0
+      ],
+      "template_file": "bedrock-1.21.130.json",
+      "template_sha256": "29649084ed85e356cccd784b8a0c5ccfe0548be1b95bb1e88e97fc74623ee93c",
+      "source_game_version": "1.21.130",
+      "palette_sha256": "51ff590dc5d38e6ebb352e71ee717f28724a3a6c962a313cce2fc186d083354c",
+      "source_commit": "cbcbb9a816f160db7c2142149542a7f06bcf2651",
+      "source_url": "https://raw.githubusercontent.com/CloudburstMC/Data/cbcbb9a816f160db7c2142149542a7f06bcf2651/block_palette.nbt",
+      "license_file": "CloudburstMC-Data-LICENSE",
+      "license_source_url": "https://raw.githubusercontent.com/CloudburstMC/Data/master/LICENSE",
+      "license_note": "Derived block states from CloudburstMC/Data, protocol 898. See bundled repository license.",
+      "protocol_version": 898
+    },
+    {
+      "id": "bedrock-1.26.21.1",
+      "last_opened_with_version": [
+        1,
+        26,
+        21,
+        1,
+        0
+      ],
+      "template_file": "bedrock-1.26.21.1.json",
+      "template_sha256": "4a45c48c6df9e5df5312762eaa328487b00636a17cd6e634ac479249d6721739",
+      "source_game_version": "1.26.21.1",
+      "palette_sha256": "0b9435ea0493cee01ed3bbd099d23c34321e5b434fd602668855dc2df78e0982",
+      "source_commit": "eb77f9f85261732d9dbd1d811b0eb75a9ea5df85",
+      "source_url": "https://raw.githubusercontent.com/CloudburstMC/Data/eb77f9f85261732d9dbd1d811b0eb75a9ea5df85/block_palette.nbt",
+      "license_file": "CloudburstMC-Data-LICENSE",
+      "license_source_url": "https://raw.githubusercontent.com/CloudburstMC/Data/master/LICENSE",
+      "license_note": "Derived block states from CloudburstMC/Data, protocol 975. See bundled repository license.",
+      "protocol_version": 975
+    }
+  ]
+}

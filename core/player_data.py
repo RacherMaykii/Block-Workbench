@@ -7,7 +7,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from core import diagnostics
+from core import bedrock_nbt, diagnostics
 from core.bedrock_nbt import ByteTag, CompoundTag, ListTag, LongTag, ShortTag, StringTag, load, utf8_decoder, utf8_escape_decoder
 
 from .leveldb_backend import open_leveldb
@@ -27,7 +27,7 @@ class InventoryItem:
 
     @property
     def is_map(self) -> bool:
-        return "map" in self.name.lower()
+        return self.name == "minecraft:filled_map"
 
 
 @dataclass
@@ -512,48 +512,35 @@ def clear_players(world_path: Path) -> int:
 
 
 def tag_display_value(tag: Any) -> str:
-    if hasattr(tag, "py_str"):
-        return str(tag.py_str)
-    if hasattr(tag, "py_int"):
-        return str(tag.py_int)
-    if hasattr(tag, "py_float"):
-        return str(tag.py_float)
-    if hasattr(tag, "__len__") and not isinstance(tag, (str, bytes)):
-        try:
-            return f"{len(tag)} entries"
-        except Exception:
-            pass
-    return str(tag)
+    return bedrock_nbt.tag_display_value(tag, count_bytes=False)
 
 
-def _walk_item_values(value: Any):
-    if hasattr(value, "items"):
-        for key, child in value.items():
-            yield str(key), child
-            yield from _walk_item_values(child)
-    elif hasattr(value, "__iter__") and not isinstance(value, (str, bytes)):
-        try:
-            for child in value:
-                yield from _walk_item_values(child)
-        except Exception:
-            return
+MAP_ID_TAG_KEYS = ("map_uuid", "map_id")
 
 
 def map_key_candidates(item: InventoryItem) -> list[bytes]:
+    """Return map record keys for a filled map item, most authoritative first.
+
+    Bedrock stores the record id in ``tag.map_uuid``; legacy items only carry
+    the id in ``Damage``. Other numeric fields such as ``map_name_index`` are
+    per-item counters and must never be turned into record keys, otherwise an
+    unrelated map can be opened or overwritten.
+    """
+    parents = [item.raw] if hasattr(item.raw, "get") else []
+    tag = item.raw.get("tag") if parents else None
+    if hasattr(tag, "get"):
+        parents.append(tag)
     candidates: list[str] = []
+    for parent in parents:
+        for field in MAP_ID_TAG_KEYS:
+            value = parent.get(field)
+            if value is None or not hasattr(value, "py_int"):
+                continue
+            candidate = f"map_{int(value.py_int)}"
+            if candidate not in candidates:
+                candidates.append(candidate)
     if item.damage:
-        candidates.append(f"map_{item.damage}")
-    for key, value in _walk_item_values(item.raw):
-        if "map" not in key.lower():
-            continue
-        if hasattr(value, "py_int"):
-            candidates.append(f"map_{int(value.py_int)}")
-        elif hasattr(value, "py_str") and value.py_str:
-            text = value.py_str
-            candidates.append(text if text.startswith("map_") else f"map_{text}")
-    unique = []
-    for candidate in candidates:
-        encoded = candidate.encode("utf-8")
-        if encoded not in unique:
-            unique.append(encoded)
-    return unique
+        candidate = f"map_{item.damage}"
+        if candidate not in candidates:
+            candidates.append(candidate)
+    return [candidate.encode("utf-8") for candidate in candidates]

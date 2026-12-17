@@ -1,6 +1,18 @@
 from __future__ import annotations
 
-from .worker_common import *  # noqa: F403
+from array import array
+from time import perf_counter
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from core import biome_editor
+from core import diagnostics
+from core.cache_manager import db_fingerprint, stable_world_namespace
+from core.bedrock_db import build_snapshot, can_reuse_snapshot, snapshot_metadata
+from core.constants import BIOME_CACHE
+from core.leveldb_backend import backend_name
+from core.session import WorldSession
+
 
 class BiomeLoadWorker(QObject):
     progress = Signal(int, str)

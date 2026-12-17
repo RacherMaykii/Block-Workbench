@@ -13,8 +13,8 @@ from ui.workers import ChunkCopyWorker, ChunkDeleteWorker, ChunkPasteWorker
 
 class ChunkActionsMixin:
     def refresh_library(self) -> None:
-        self.update_library_icon_size()
         self.library_list.clear()
+        self.update_library_icon_size()
         packages = chunk_package.list_packages()
         self.library_count_label.setText(f"{len(packages)} 个")
         for package in packages:
@@ -47,7 +47,7 @@ class ChunkActionsMixin:
             else:
                 item.setToolTip(str(package.path))
             item.setTextAlignment(Qt.AlignmentFlag.AlignHCenter)
-            item.setSizeHint(QSize(self.library_list.gridSize().width(), self.library_list.gridSize().height()))
+            item.setSizeHint(self.library_list.gridSize())
             self.library_list.addItem(item)
         self.library_list.viewport().update()
 
@@ -90,9 +90,17 @@ class ChunkActionsMixin:
     def update_library_icon_size(self) -> None:
         if not hasattr(self, "library_list"):
             return
-        width = max(116, self.library_list.viewport().width() - 36)
-        self.library_list.setIconSize(QSize(width, max(86, int(width * 0.62))))
-        self.library_list.setGridSize(QSize(width + 16, max(150, int(width * 0.78))))
+        view = self.library_list
+        # Keep row height independent of whether the vertical scrollbar is visible.
+        gutter = max(20, view.verticalScrollBar().sizeHint().width())
+        width = max(116, view.maximumViewportSize().width() - gutter - 16)
+        grid = QSize(width + 16, max(150, int(width * 0.78)))
+        if view.gridSize() == grid:
+            return
+        view.setIconSize(QSize(width, max(86, int(width * 0.62))))
+        view.setGridSize(grid)
+        for row in range(view.count()):
+            view.item(row).setSizeHint(grid)
 
     def show_library_context_menu(self, pos) -> None:
         item = self.library_list.itemAt(pos)
@@ -125,11 +133,13 @@ class ChunkActionsMixin:
         if self.rendering:
             QMessageBox.warning(self, "暂不能导出", "请等待地图加载完成后再导出图像。")
             return
-        path, _ = QFileDialog.getSaveFileName(self, "导出地图 PNG", "map.png", "PNG 图像 (*.png)")
+        default_path = Path(self._dialog_directory("chunk_export_dir")) / "map.png"
+        path, _ = QFileDialog.getSaveFileName(self, "导出地图 PNG", str(default_path), "PNG 图像 (*.png)")
         if not path:
             return
         if not path.lower().endswith(".png"):
             path += ".png"
+        self._remember_dialog_path("chunk_export_dir", path)
         try:
             self.map_view.export_image(Path(path), self.export_fill_blank.isChecked())
             QMessageBox.information(self, "导出完成", f"已导出到：\n{path}")

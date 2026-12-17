@@ -1,0 +1,17 @@
+{
+  "core/biome_editor.py": {
+    "max_lines": 1069,
+    "reason": "生物群系编解码和修改共用多版本坐标与调色板约定，拆分前需固定格式回归样本。",
+    "split_plan": "拆分调色板、坐标索引与写入服务并保持格式测试。"
+  },
+  "core/raw_bedrock_renderer.py": {
+    "max_lines": 1773,
+    "reason": "地形读取、采样与缓存共用渲染状态，拆分前需建立像素和缓存一致性对照。",
+    "split_plan": "按子区块解码、地形采样与颜色渲染拆分。"
+  },
+  "ui/main_window.py": {
+    "max_lines": 1732,
+    "reason": "主窗口集中装配多个功能、会话和导航，需按独立功能迁移并核验信号连接。",
+    "split_plan": "逐步提取导航、会话装配和模块注册。"
+  }
+}

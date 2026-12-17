@@ -1,6 +1,29 @@
 from __future__ import annotations
 
-from .worker_common import *  # noqa: F403
+import os
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
+from time import perf_counter
+
+from PySide6.QtCore import QObject, QThread, Signal, Slot
+from PySide6.QtGui import QColor, QImage, QPainter
+
+from core import diagnostics
+from core.cache_manager import (
+    cache_debug_snapshot,
+    cache_index_entry_count,
+    cached_region_tile_count,
+    db_fingerprint,
+    last_db_fingerprint,
+    legacy_world_namespaces,
+    save_db_fingerprint,
+    stable_world_namespace,
+)
+from core.bedrock_db import build_snapshot
+from core.leveldb_backend import backend_name
+from core.raw_bedrock_renderer import RawBedrockRenderer
+from core.session import WorldSession
+
 
 class OpenWorldWorker(QObject):
     progress = Signal(int, str)

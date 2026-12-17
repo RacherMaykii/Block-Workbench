@@ -264,16 +264,18 @@ def load_many(
     return tags
 
 
-def tag_display_value(tag: Any) -> str:
+def tag_display_value(tag: Any, *, count_bytes: bool = True) -> str:
+    """Summarise NBT. Legacy editors count arrays as entries, the raw viewer uses bytes."""
     if hasattr(tag, "py_str"):
         return str(tag.py_str)
     if hasattr(tag, "py_int"):
         return str(tag.py_int)
     if hasattr(tag, "py_float"):
         return str(tag.py_float)
-    if isinstance(tag, ByteArrayTag):
+    if count_bytes and isinstance(tag, ByteArrayTag):
         return f"{len(tag)} bytes"
-    if hasattr(tag, "__len__") and not isinstance(tag, (str, bytes, bytearray)):
+    scalar_types = (str, bytes, bytearray) if count_bytes else (str, bytes)
+    if hasattr(tag, "__len__") and not isinstance(tag, scalar_types):
         try:
             return f"{len(tag)} entries"
         except Exception:

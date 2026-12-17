@@ -7,7 +7,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any
 
-from core import diagnostics
+from core import bedrock_nbt, diagnostics
 from core.bedrock_nbt import ByteTag, IntTag, LongTag, StringTag, load
 
 
@@ -104,7 +104,10 @@ def write_level_dat(info: LevelDatInfo) -> None:
     )
     try:
         before = info.path.read_bytes() if info.path.exists() else b""
-        _write_level_dat_plain(info)
+        from core.world_changes import changed, exclusive_world
+        with exclusive_world(info.path.parent):
+            _write_level_dat_plain(info)
+            changed(info.path.parent)
         verify = _read_level_dat_plain(info.path.parent)
         diagnostics.log_operation_summary(
             operation_id,
@@ -127,18 +130,7 @@ def write_level_dat(info: LevelDatInfo) -> None:
 
 
 def tag_display_value(tag: Any) -> str:
-    if hasattr(tag, "py_str"):
-        return str(tag.py_str)
-    if hasattr(tag, "py_int"):
-        return str(tag.py_int)
-    if hasattr(tag, "py_float"):
-        return str(tag.py_float)
-    if hasattr(tag, "__len__") and not isinstance(tag, (str, bytes)):
-        try:
-            return f"{len(tag)} entries"
-        except Exception:
-            pass
-    return str(tag)
+    return bedrock_nbt.tag_display_value(tag, count_bytes=False)
 
 
 def get_string(info: LevelDatInfo, key: str, default: str = "") -> str:

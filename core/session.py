@@ -2,14 +2,30 @@ from __future__ import annotations
 
 import json
 import shutil
+import tempfile
 import time
 from dataclasses import dataclass
+from functools import wraps
 from pathlib import Path
 from threading import RLock
 
 from . import diagnostics
+from .world_changes import changed, exclusive_world
+from .world_save_paths import copy_new_world, require_world_directory
 from .constants import CURRENT_SESSION, DEFAULT_DIMENSION, SESSION_FILE, SESSION_WORLD, ensure_app_dirs, normalize_dimension
-from .leveldb_backend import open_leveldb
+from .plugin_baseline_files import MAX_BASELINE_BYTES, _directory_size, _file_manifest, probe_existing_db_lock
+
+
+# Every window and worker shares the same physical SESSION_WORLD directory.
+_session_lock = RLock()
+
+
+def _session_operation(method):
+    @wraps(method)
+    def guarded(self, *args, **kwargs):
+        with self.lock, exclusive_world(SESSION_WORLD):
+            return method(self, *args, **kwargs)
+    return guarded
 
 
 @dataclass
@@ -19,13 +35,14 @@ class SessionInfo:
     dimension: str
     opened_at: float
     safe_operation_mode: bool = True
+    original_manifest: list[dict] | None = None
 
 
 class WorldSession:
     def __init__(self) -> None:
         ensure_app_dirs()
         self.info: SessionInfo | None = None
-        self.lock = RLock()
+        self.lock = _session_lock
 
     @property
     def is_open(self) -> bool:
@@ -34,6 +51,7 @@ class WorldSession:
     def close(self) -> None:
         return
 
+    @_session_operation
     def clear_temporary_session(self, include_caches: bool = True) -> None:
         self.close()
         if SESSION_FILE.exists():
@@ -51,12 +69,14 @@ class WorldSession:
             return False
         return bool(data.get("original_path") and data.get("safe_operation_mode", True))
 
+    @_session_operation
     def recover(self):
         self.close()
         data = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
         original = Path(data["original_path"])
         dimension = normalize_dimension(data.get("dimension", DEFAULT_DIMENSION))
         self.info = SessionInfo(original, SESSION_WORLD, dimension, data.get("opened_at", time.time()), True)
+        self.info.original_manifest = data.get("original_manifest")
         return None, dimension
 
     def ensure_level_open(self):
@@ -67,6 +87,7 @@ class WorldSession:
     def close_for_raw_access(self) -> None:
         return
 
+    @_session_operation
     def open_world_copy(self, original_path: Path):
         started = time.perf_counter()
         operation_id = diagnostics.log_operation_start(
@@ -81,11 +102,16 @@ class WorldSession:
                 raise RuntimeError(
                     "该存档的 LevelDB 正被 Minecraft 或其他程序占用。请先关闭游戏和其他编辑器，再重新打开存档。"
                 )
+            changed(SESSION_WORLD)
             if CURRENT_SESSION.exists():
                 shutil.rmtree(CURRENT_SESSION)
             CURRENT_SESSION.mkdir(parents=True, exist_ok=True)
+            tracked = _directory_size(original_path) <= MAX_BASELINE_BYTES
+            before = _file_manifest(original_path) if tracked else None
             shutil.copytree(original_path, SESSION_WORLD, ignore=self._copy_ignore)
-            self.info = SessionInfo(original_path.resolve(), SESSION_WORLD, normalize_dimension(DEFAULT_DIMENSION), time.time(), True)
+            if tracked and (before != _file_manifest(SESSION_WORLD) or before != _file_manifest(original_path)):
+                raise RuntimeError("复制期间原存档已变化，请重新打开。")
+            self.info = SessionInfo(original_path.resolve(), SESSION_WORLD, normalize_dimension(DEFAULT_DIMENSION), time.time(), True, before)
             diagnostics.set_world_context(
                 safe_operation_mode=True,
                 dimension=self.info.dimension,
@@ -101,6 +127,7 @@ class WorldSession:
             diagnostics.log_operation_summary(operation_id, False, time.perf_counter() - started, errors=[str(exc)], module="session")
             raise
 
+    @_session_operation
     def open_world_direct(self, original_path: Path):
         started = time.perf_counter()
         operation_id = diagnostics.log_operation_start(
@@ -115,6 +142,7 @@ class WorldSession:
                 raise RuntimeError(
                     "该存档的 LevelDB 正被 Minecraft 或其他程序占用。请先关闭游戏和其他编辑器，再重新打开存档。"
                 )
+            changed(SESSION_WORLD)
             if CURRENT_SESSION.exists():
                 shutil.rmtree(CURRENT_SESSION)
             CURRENT_SESSION.mkdir(parents=True, exist_ok=True)
@@ -143,6 +171,7 @@ class WorldSession:
                     "world_path": str(self.info.world_path),
                     "dimension": normalize_dimension(self.info.dimension),
                     "opened_at": self.info.opened_at,
+                    "original_manifest": self.info.original_manifest,
                     "safe_operation_mode": self.info.safe_operation_mode,
                 },
                 ensure_ascii=False,
@@ -152,6 +181,14 @@ class WorldSession:
         )
 
     def save_to_original(self) -> None:
+        with self.lock:
+            if self.info and self.info.safe_operation_mode:
+                with exclusive_world(self.info.world_path):
+                    self._save_locked()
+            else:
+                self._save_locked()
+
+    def _save_locked(self) -> None:
         if not self.info:
             raise RuntimeError("No world is open.")
         started = time.perf_counter()
@@ -206,7 +243,6 @@ class WorldSession:
             )
             return
         original = self.info.original_path
-        replacement = original.parent / f".{original.name}.chunk_workbench_replace"
         counters = {
             "precheck_original_access": original.exists(),
             "minecraft_lock_detected": False,
@@ -221,14 +257,24 @@ class WorldSession:
             "rollback_success": False,
         }
         try:
+            require_world_directory(original)
+            require_world_directory(self.info.world_path)
             locked, lock_error = self._database_lock_status(original)
             counters["minecraft_lock_detected"] = locked
             if locked:
                 raise RuntimeError("原存档正在被 Minecraft 或其他程序占用，已取消保存。请关闭游戏后再保存。")
-            if replacement.exists():
-                shutil.rmtree(replacement)
-            shutil.copytree(self.info.world_path, replacement, ignore=self._copy_ignore)
-            self._replace_directory(replacement, original)
+            with tempfile.TemporaryDirectory(dir=original.parent, prefix=".bw-save-") as staging:
+                replacement = Path(staging) / "world"
+                shutil.copytree(self.info.world_path, replacement, ignore=self._copy_ignore)
+                previous = self.info.original_manifest
+                updated = None
+                if previous is not None or _directory_size(replacement) <= MAX_BASELINE_BYTES:
+                    updated = _file_manifest(replacement)
+                    if previous is not None and _file_manifest(original) != previous:
+                        raise RuntimeError("原存档已被其他程序修改，保存已取消。请另存当前工作副本。")
+                require_world_directory(original)
+                self._replace_directory(replacement, original)
+            self.info.original_manifest = updated
             counters["copy_temp_to_original_success"] = True
             counters["verify_leveldb_open_success"] = (original / "db").exists()
             counters["verify_leveldat_read_success"] = (original / "level.dat").exists()
@@ -246,17 +292,24 @@ class WorldSession:
             )
             raise
 
-    def save_as(self, destination: Path) -> None:
+    @_session_operation
+    def save_as(self, destination: Path) -> Path:
         if not self.info:
             raise RuntimeError("No world is open.")
-        destination = destination.resolve()
-        replacement = destination.parent / f".{destination.name}.chunk_workbench_replace"
-        if replacement.exists():
-            shutil.rmtree(replacement)
-        shutil.copytree(self.info.world_path, replacement, ignore=self._copy_ignore)
-        self._replace_directory(replacement, destination)
-        self.info = SessionInfo(destination.resolve(), self.info.world_path, self.info.dimension, time.time(), self.info.safe_operation_mode)
-        self._write_session()
+        info = self.info
+        with exclusive_world(info.world_path):
+            if not info.safe_operation_mode and self._database_lock_status(info.world_path)[0]:
+                raise RuntimeError("存档正在使用中，请关闭游戏后重试。")
+            saved = copy_new_world(info.world_path, info.original_path, destination, CURRENT_SESSION, self._copy_ignore)
+        if info.safe_operation_mode:
+            baseline = _file_manifest(saved) if _directory_size(saved) <= MAX_BASELINE_BYTES else None
+            self.info = SessionInfo(saved, info.world_path, info.dimension, time.time(), True, baseline)
+            try:
+                self._write_session()
+            except Exception:
+                self.info = info
+                raise
+        return saved
 
     def _replace_directory(self, replacement: Path, destination: Path) -> None:
         backup = destination.parent / f".{destination.name}.chunk_workbench_old_{time.time_ns()}"
@@ -291,16 +344,7 @@ class WorldSession:
         db_path = world_path / "db"
         if not db_path.exists():
             return False, ""
-        try:
-            db = open_leveldb(db_path, create_if_missing=False)
-            db.close()
-            return False, ""
-        except Exception as exc:
-            message = str(exc)
-            lowered = message.lower()
-            if "lock" in lowered or "being used" in lowered or "another process" in lowered or "占用" in message:
-                return True, message
-            return False, message
+        return probe_existing_db_lock(db_path)
 
     def _log_open_world_precheck(self, operation_id: str, original_path: Path, active_world_path: Path) -> None:
         level_dat = active_world_path / "level.dat"

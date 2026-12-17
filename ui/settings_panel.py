@@ -20,10 +20,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.constants import APP_VERSION, BIOME_CACHE, CHUNK_LIBRARY, ITEM_ICONS_CACHE, LOG_DIR, MAP_CACHE
+from core.constants import APP_VERSION, BIOME_CACHE, CHUNK_LIBRARY, ITEM_ICONS_ROOT, LOG_DIR, MAP_CACHE_ROOT
 from core.resource_path import get_resource_path
 from core.settings import recommended_worker_count, worker_count_options
 from ui.markdown_view import MarkdownView
+from ui.resource_pack_panel import ResourcePackPanel
 
 
 class SettingsPanel:
@@ -63,6 +64,10 @@ class SettingsPanel:
         layout.addWidget(self.host.settings_chunk_read_button)
         layout.addWidget(self.host.settings_advanced_button)
         layout.addWidget(self.host.settings_console_button)
+        self.host.settings_resources_button = self.host._action_button("资源包", lambda: self.host.switch_settings_page(6))
+        self.host.settings_resources_button.setCheckable(True)
+        self.host.settings_sub_buttons.append(self.host.settings_resources_button)
+        layout.addWidget(self.host.settings_resources_button)
         layout.addSpacing(12)
         layout.addWidget(self.host._section_note("设置页面会按功能分组；缓存大小只在打开缓存管理时计算。"))
         layout.addStretch(1)
@@ -102,6 +107,8 @@ class SettingsPanel:
         self.host.settings_center_stack.addWidget(self.build_chunk_read_center_page())
         self.host.settings_center_stack.addWidget(self.build_advanced_center_page())
         self.host.settings_center_stack.addWidget(self.build_console_center_page())
+        self.host.resource_pack_panel = ResourcePackPanel(self.host)
+        self.host.settings_center_stack.addWidget(self.host.resource_pack_panel)
         layout.addWidget(self.host.settings_center_stack, 1)
         return page
 
@@ -380,7 +387,7 @@ class SettingsPanel:
         self.host.cache_size_label = QLabel("未计算")
         self.host.cache_size_label.setObjectName("metricValue")
         cache_layout.addWidget(self.host.cache_size_label)
-        self.host.cache_path_label = QLabel(str(MAP_CACHE))
+        self.host.cache_path_label = QLabel(str(MAP_CACHE_ROOT))
         self.host.cache_path_label.setObjectName("mutedText")
         self.host.cache_path_label.setWordWrap(True)
         cache_layout.addWidget(self.host.cache_path_label)
@@ -442,7 +449,7 @@ class SettingsPanel:
         self.host.item_icons_cache_size_label = QLabel("未计算")
         self.host.item_icons_cache_size_label.setObjectName("metricValue")
         item_icons_layout.addWidget(self.host.item_icons_cache_size_label)
-        self.host.item_icons_cache_path_label = QLabel(str(ITEM_ICONS_CACHE))
+        self.host.item_icons_cache_path_label = QLabel(str(ITEM_ICONS_ROOT))
         self.host.item_icons_cache_path_label.setObjectName("mutedText")
         self.host.item_icons_cache_path_label.setWordWrap(True)
         item_icons_layout.addWidget(self.host.item_icons_cache_path_label)
@@ -451,6 +458,14 @@ class SettingsPanel:
         self.host.clear_item_icons_cache_button.setObjectName("dangerButton")
         item_icons_layout.addWidget(self.host.clear_item_icons_cache_button)
         body_layout.addWidget(item_icons_group)
+
+        plugins_group = self.host._group("插件缓存")
+        plugins_layout = QVBoxLayout(plugins_group)
+        plugins_layout.addWidget(self.host._section_note("可在各插件的诊断页查看和清理缓存。清理不会删除插件设置或项目文件。"))
+        plugins_layout.addWidget(self.host._action_button(
+            "管理插件缓存", lambda: self.host.more_functions_page.center.open_cache()
+        ))
+        body_layout.addWidget(plugins_group)
 
         library_group = self.host._group("区块库")
         library_layout = QVBoxLayout(library_group)

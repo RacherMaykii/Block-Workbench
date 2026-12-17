@@ -8,11 +8,27 @@
 **Block Workbench**  
 Craft Your Bedrock World - 重塑你的基岩世界
 
-Block Workbench（方块工坊）是一个面向 Minecraft Bedrock Edition 的存档编辑与世界工具箱。它目前处于 0.1 开发预览阶段，重点提供区块操作、地图画、生物群系编辑、玩家数据、level.dat、计分板、常加载区域和诊断工具。
+Block Workbench（方块工坊）是一个面向 Minecraft Bedrock Edition 的存档编辑与世界工具箱。它目前处于 0.2.0 开发预览阶段，重点提供区块操作、地图画、生物群系编辑、玩家数据、level.dat、计分板、常加载区域和诊断工具。
+
+**0.2.0:** The plugin center now manages optional workspaces, settings, shortcuts, diagnostics and version switching. See [release notes](CHANGELOG.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 > 重要提示：编辑存档有风险。请先使用测试世界验证功能，处理重要存档前务必自行备份，并在 Minecraft 完全关闭后再打开世界。
 
 > 目前内置后端尚未完全验证，如有能力请使用外置后端！
+
+## Plugin host in 0.2.0
+
+This repository contains the **Block Workbench host only**. No plugins are preinstalled. An empty plugin list on first launch is expected.
+
+- Open **Plugins** to install a trusted `.bwplugin` file. Review its description, changelog, settings and diagnostics. Enable or disable each plugin independently, pin a workspace to the navigation bar or switch between compatible installed versions.
+- Plugins can add toolbar and context-menu actions, display map overlays, respond to pointer and selection events, and run background jobs with progress, cancellation and error reporting.
+- The host checks declared version and dependency requirements and supports versioned plugin data. See the [host API and SDK](docs/PLUGIN_HOST_API.md) for development and packaging.
+
+Plugins run Python code in the application process. Compatibility checks are not a sandbox. Start with `--disable-plugins` to troubleshoot a plugin that prevents normal use.
+
+## Optional textures
+
+Use **Settings > Resource Packs** to download the [Bedrock Samples full archive](https://github.com/Mojang/bedrock-samples/releases/tag/v1.26.40.20-preview) with SHA-256 verification or import a complete local ZIP, `.mcpack` or extracted folder. Restart after installation. Without textures, the editor uses fallback colors and some icons or material previews may be unavailable.
 
 ## Screenshots / 截图
 
@@ -110,9 +126,13 @@ Block Workbench（方块工坊）是一个面向 Minecraft Bedrock Edition 的�
 - `core/world_tools.py`、`core/scoreboard_tools.py`、`core/portal_tools.py`：世界工具。
 - `core/diagnostics.py`：结构化日志和诊断包。
 
+## Development / 开发维护
+
+See [development and packaging](docs/DEVELOPMENT.md) and the [plugin API](docs/PLUGIN_HOST_API.md).
+
 ## Installation / 安装运行
 
-当前没有安装器，推荐源码运行：
+For a portable Windows build, extract the entire ZIP to a new writable directory and launch `BlockWorkbench.exe`. Keep `_internal` beside it. Do not extract over an existing workspace. For a source checkout, use Python 3.12 x64 and provide the [native backend files](native_backends/leveldb_native_backend/BUILDING_LEVELDB_WIN64.md) before opening worlds:
 
 ```powershell
 git clone https://github.com/RacherMaykii/Block-Workbench.git
@@ -128,6 +148,7 @@ python .\main.py
 - PySide6
 - NumPy
 - Pillow
+- Markdown
 
 ### LevelDB backend / LevelDB 后端
 
@@ -141,6 +162,7 @@ LevelDB 支持是平台相关的。`requirements.txt` 不再固定某个 Windows
 
 - `app_workspace/`
 - `chunk_library/`
+- `%LOCALAPPDATA%/BlockWorkbench/` (plugin code, preferences, plugin data and installed textures in `resource_packs/`)
 
 这些目录不应提交到仓库。删除 `app_workspace` 可以清空缓存、日志、设置、临时会话和诊断输出；不会删除真实 Minecraft 存档，也不会删除 `chunk_library`。
 

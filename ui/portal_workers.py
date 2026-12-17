@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from .worker_common import *  # noqa: F403
+from pathlib import Path
+
+from PySide6.QtCore import QObject, Signal, Slot
+
+from core.portal_tools import scan_portals
+
 
 class PortalScanWorker(QObject):
     progress = Signal(int, str)

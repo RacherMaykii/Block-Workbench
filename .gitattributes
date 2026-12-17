@@ -1,0 +1,2 @@
+# Raw bytes are verified against the digests in profiles.json.
+resources/block_templates/bedrock-*.json -text whitespace=cr-at-eol

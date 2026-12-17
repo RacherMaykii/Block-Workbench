@@ -274,6 +274,8 @@ class MapArtPackageImportDialog(QDialog):
         self._accept_after_task = False
         self._set_busy(False)
         if should_accept:
+            if self.import_result and self.import_result.cache_warning:
+                QMessageBox.warning(self, "已导入，区块缓存未刷新", self.import_result.cache_warning)
             self.accept()
 
     def _set_busy(self, busy: bool) -> None:

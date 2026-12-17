@@ -1,6 +1,13 @@
 from __future__ import annotations
 
-from .worker_common import *  # noqa: F403
+from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtGui import QImage
+
+from core import chunk_package
+from core.bedrock_db import delete_chunk_records
+from core.raw_bedrock_renderer import RawBedrockRenderer
+from core.session import WorldSession
+
 
 class ChunkCopyWorker(QObject):
     progress = Signal(int, str)

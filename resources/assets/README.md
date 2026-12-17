@@ -1,30 +1,5 @@
-# Block Workbench - Game Assets
+# Optional game resources
 
-This directory contains Minecraft Bedrock resource data used by Block Workbench at runtime.
-It is organised so future versions can add versioned asset folders without changing code paths.
+The application reads the active resource pack under `%LOCALAPPDATA%/BlockWorkbench/resource_packs`. Use Settings > Resource Packs and restart. The importer only takes texture indexes and selected PNG/TGA assets. It does not install behavior packs or change worlds.
 
-## Structure
-
-```text
-assets/
-├── README.md
-└── vanilla/                       # Vanilla Minecraft Bedrock data
-    ├── terrain_texture.json       # Block -> texture mapping
-    ├── item_texture.json          # Item -> texture mapping
-    └── textures/
-        ├── blocks/                # Block texture PNG/TGA files
-        ├── items/                 # Item texture PNG/TGA files
-        ├── environment/           # Environmental textures
-        ├── colormap/              # Biome tint color maps
-        ├── entity/                # Entity textures used by some item icons
-        └── misc/                  # Miscellaneous textures
-```
-
-## Usage
-
-Python code references this directory through `core.constants.VANILLA_ASSETS`.
-
-## Source and license notes
-
-The current vanilla data was extracted from the Minecraft Bedrock sample resource pack used during development.
-Before public distribution, confirm that every bundled asset is allowed for your intended release model and keep the relevant notices with the release.
+For development only, a local ignored `vanilla/` folder with both JSON indexes at its root and a `textures/` tree is used when no pack is installed. Portable builds never use that fallback. Tests that verify actual texture mappings require the pinned Bedrock Samples full pack. Do not commit or bundle downloaded assets.

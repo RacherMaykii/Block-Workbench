@@ -10,9 +10,9 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from core import diagnostics
-from core.constants import APP_DIR, APP_VERSION, LATEST_RELEASE_API_URL, LOG_DIR, RELEASES_URL, REPOSITORY_URL, TAGS_API_URL
+from core.constants import APP_VERSION, LATEST_RELEASE_API_URL, LOG_DIR, RELEASES_URL, REPOSITORY_URL, TAGS_API_URL
 from core.leveldb_backend import detect_backend
-from core.settings import default_dialog_directory, save_settings
+from core.settings import DIALOG_DIRECTORY_FIELDS, default_dialog_directory, dialog_directory, remember_dialog_directory, save_settings
 
 
 class SettingsActionsMixin:
@@ -294,20 +294,11 @@ class SettingsActionsMixin:
         self.refresh_cache_info()
 
     def _dialog_directory(self, field_name: str) -> str:
-        value = getattr(self.settings, field_name, "") or default_dialog_directory()
-        path = Path(value)
-        if path.is_file():
-            path = path.parent
-        if not path.exists():
-            path = APP_DIR
-        return str(path)
+        return dialog_directory(self.settings, field_name)
 
     def _remember_dialog_path(self, field_name: str, path: str | Path) -> None:
-        chosen = Path(path)
-        directory = chosen if chosen.is_dir() else chosen.parent
-        if not directory.exists():
+        if not remember_dialog_directory(self.settings, field_name, path):
             return
-        setattr(self.settings, field_name, str(directory))
         save_settings(self.settings)
         self.update_path_memory_label()
 
@@ -318,28 +309,32 @@ class SettingsActionsMixin:
         rows = [
             ("打开存档", self._dialog_directory("open_world_dir")),
             ("另存为", self._dialog_directory("save_as_dir")),
-            ("导入地图画", self._dialog_directory("map_art_import_dir")),
+            ("导入地图画图像", self._dialog_directory("map_art_import_dir")),
+            ("导入地图画包", self._dialog_directory("map_art_package_import_dir")),
             ("导出地图画", self._dialog_directory("map_art_export_dir")),
+            ("导入插件", self._dialog_directory("plugin_import_dir")),
+            ("导出区块地图", self._dialog_directory("chunk_export_dir")),
+            ("导出世界工具记录", self._dialog_directory("world_tools_export_dir")),
+            ("导出诊断包", self._dialog_directory("diagnostics_export_dir")),
         ]
         label.setText("\n".join(f"{name}：{path}" for name, path in rows))
 
     def reset_remembered_paths(self) -> None:
         default_dir = default_dialog_directory()
-        self.settings.open_world_dir = default_dir
-        self.settings.save_as_dir = default_dir
-        self.settings.map_art_import_dir = default_dir
-        self.settings.map_art_export_dir = default_dir
+        for field_name in DIALOG_DIRECTORY_FIELDS:
+            setattr(self.settings, field_name, default_dir)
         save_settings(self.settings)
         self.update_path_memory_label()
         self.status.showMessage("已恢复文件对话框默认路径")
 
     def export_diagnostic_package(self) -> None:
-        default_path = DIAGNOSTIC_DIR / "diagnostic.zip"
+        default_path = Path(self._dialog_directory("diagnostics_export_dir")) / "diagnostic.zip"
         path, _ = QFileDialog.getSaveFileName(self, "导出诊断包", str(default_path), "ZIP 压缩包 (*.zip)")
         if not path:
             return
         if not path.lower().endswith(".zip"):
             path += ".zip"
+        self._remember_dialog_path("diagnostics_export_dir", path)
         try:
             package_path = diagnostics.export_diagnostic_package(
                 Path(path),

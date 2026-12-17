@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 from .constants import APP_DIR, RENDER_STEP, SETTINGS_FILE, ensure_app_dirs
 
@@ -16,10 +17,43 @@ VALID_WORKER_COUNTS = {0, 1, 2, 4, 6, 8, 12, 16}
 BIOME_TOOLS = {"point", "box", "circle", "bucket", "eyedropper"}
 LEVELDB_BACKEND_MODES = {"builtin", "external"}
 LEVELDB_EXTERNAL_BACKEND_TYPES = {"auto", "leveldb", "plyvel"}
+DIALOG_DIRECTORY_FIELDS = (
+    "open_world_dir",
+    "save_as_dir",
+    "map_art_import_dir",
+    "map_art_package_import_dir",
+    "map_art_export_dir",
+    "plugin_import_dir",
+    "chunk_export_dir",
+    "world_tools_export_dir",
+    "diagnostics_export_dir",
+    "voidstory_project_dir",
+)
 
 
 def default_dialog_directory() -> str:
     return str(APP_DIR)
+
+
+def dialog_directory(settings: "AppSettings", field_name: str) -> str:
+    value = getattr(settings, field_name, "") or default_dialog_directory()
+    path = Path(value)
+    if path.is_file():
+        path = path.parent
+    if not path.is_dir():
+        path = APP_DIR
+    return str(path)
+
+
+def remember_dialog_directory(settings: "AppSettings", field_name: str, chosen_path: str | Path) -> bool:
+    if not str(chosen_path):
+        return False
+    chosen = Path(chosen_path)
+    directory = chosen if chosen.is_dir() else chosen.parent
+    if not directory.is_dir():
+        return False
+    setattr(settings, field_name, str(directory))
+    return True
 
 
 @dataclass
@@ -45,13 +79,20 @@ class AppSettings:
     open_world_dir: str = ""
     save_as_dir: str = ""
     map_art_import_dir: str = ""
+    map_art_package_import_dir: str = ""
     map_art_export_dir: str = ""
+    plugin_import_dir: str = ""
+    chunk_export_dir: str = ""
+    world_tools_export_dir: str = ""
+    diagnostics_export_dir: str = ""
+    voidstory_project_dir: str = ""
     leveldb_backend_mode: str = "builtin"
     external_leveldb_backend_type: str = "auto"
     external_leveldb_backend_path: str = ""
     external_leveldb_python_path: str = ""
     launch_count: int = 0
     star_prompt_shown: bool = False
+    resource_pack_reminders: bool = True
 
 
 def load_settings() -> AppSettings:
@@ -120,13 +161,20 @@ def load_settings() -> AppSettings:
             open_world_dir=str(data.get("open_world_dir", "")),
             save_as_dir=str(data.get("save_as_dir", "")),
             map_art_import_dir=str(data.get("map_art_import_dir", "")),
+            map_art_package_import_dir=str(data.get("map_art_package_import_dir", "")),
             map_art_export_dir=str(data.get("map_art_export_dir", "")),
+            plugin_import_dir=str(data.get("plugin_import_dir", "")),
+            chunk_export_dir=str(data.get("chunk_export_dir", "")),
+            world_tools_export_dir=str(data.get("world_tools_export_dir", "")),
+            diagnostics_export_dir=str(data.get("diagnostics_export_dir", "")),
+            voidstory_project_dir=str(data.get("voidstory_project_dir", "")),
             leveldb_backend_mode=leveldb_backend_mode,
             external_leveldb_backend_type=external_leveldb_backend_type,
             external_leveldb_backend_path=str(data.get("external_leveldb_backend_path", "")),
             external_leveldb_python_path=str(data.get("external_leveldb_python_path", "")),
             launch_count=max(0, int(data.get("launch_count", 0))),
             star_prompt_shown=bool(data.get("star_prompt_shown", False)),
+            resource_pack_reminders=bool(data.get("resource_pack_reminders", True)),
         )
     except Exception:
         return AppSettings()
@@ -158,13 +206,20 @@ def save_settings(settings: AppSettings) -> None:
                 "open_world_dir": settings.open_world_dir,
                 "save_as_dir": settings.save_as_dir,
                 "map_art_import_dir": settings.map_art_import_dir,
+                "map_art_package_import_dir": settings.map_art_package_import_dir,
                 "map_art_export_dir": settings.map_art_export_dir,
+                "plugin_import_dir": settings.plugin_import_dir,
+                "chunk_export_dir": settings.chunk_export_dir,
+                "world_tools_export_dir": settings.world_tools_export_dir,
+                "diagnostics_export_dir": settings.diagnostics_export_dir,
+                "voidstory_project_dir": settings.voidstory_project_dir,
                 "leveldb_backend_mode": settings.leveldb_backend_mode,
                 "external_leveldb_backend_type": settings.external_leveldb_backend_type,
                 "external_leveldb_backend_path": settings.external_leveldb_backend_path,
                 "external_leveldb_python_path": settings.external_leveldb_python_path,
                 "launch_count": settings.launch_count,
                 "star_prompt_shown": settings.star_prompt_shown,
+                "resource_pack_reminders": settings.resource_pack_reminders,
             },
             ensure_ascii=False,
             indent=2,

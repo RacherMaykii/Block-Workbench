@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Iterator, Mapping, Protocol
 
+from core.world_changes import tracked_open
+
 
 BatchValue = bytes | None
 
@@ -165,7 +167,7 @@ def open_leveldb(path: Path | str, *, create_if_missing: bool = False) -> LevelD
     errors: list[BaseException] = []
     for opener in _ordered_openers(config):
         try:
-            return opener(db_path, create_if_missing)
+            return tracked_open(opener, db_path, create_if_missing)
         except ImportError as exc:
             errors.append(exc)
     message = "No supported LevelDB backend is installed. Use the built-in backend, or configure a tested external leveldb/plyvel backend in Settings > Advanced."
