@@ -78,7 +78,7 @@ class MapArtPanel:
         title_block.setSpacing(2)
         title = QLabel("地图画")
         title.setObjectName("panelTitle")
-        hint = QLabel("选择一张地图画查看大图，上传图像后确认写入临时存档")
+        hint = QLabel("选择地图画预览，替换时请确认当前写入模式。")
         hint.setObjectName("mutedText")
         title_block.addWidget(title)
         title_block.addWidget(hint)

@@ -127,7 +127,7 @@ class ChunkActionsMixin:
         self.update_actions()
 
     def export_png(self) -> None:
-        if self.map_view.map_bounds is None:
+        if self.map_view.map_bounds is None or self.map_view.empty_grid:
             QMessageBox.warning(self, "无法导出", "请先打开并加载一个存档。")
             return
         if self.rendering:
@@ -147,7 +147,7 @@ class ChunkActionsMixin:
             QMessageBox.critical(self, "导出失败", str(exc))
 
     def copy_selection(self) -> None:
-        if not self.session or not self.map_view.selected:
+        if not self.session or not self.map_view.selected or self.map_view.empty_grid:
             return
         if (
             self._thread_is_running(self.chunk_copy_thread)
@@ -200,7 +200,7 @@ class ChunkActionsMixin:
         QTimer.singleShot(0, self.library_list.repaint)
 
     def delete_selection(self) -> None:
-        if not self.session or not self.map_view.selected:
+        if not self.session or not self.map_view.selected or self.map_view.empty_grid:
             return
         if (
             self._thread_is_running(self.chunk_copy_thread)
@@ -212,7 +212,7 @@ class ChunkActionsMixin:
         result = QMessageBox.question(
             self,
             "删除选区",
-            f"确定删除 {len(chunks)} 个已选区块吗？此操作只会修改当前工作存档，保存后才写回原存档。",
+            f"确定删除 {len(chunks)} 个已选区块吗？{self.write_notice()}",
         )
         if result != QMessageBox.StandardButton.Yes:
             return
@@ -248,6 +248,16 @@ class ChunkActionsMixin:
             or self._thread_is_running(self.chunk_delete_thread)
         ):
             return
+        x, z = self.map_view.paste_anchor
+        entries = self.current_package.metadata.get("chunks", [])
+        targets = {(x + dx, z + dz) for dx, dz in (entry["relative"] for entry in entries)}
+        overlap = len(targets & self._known_chunks)
+        if overlap or not self.session.info.safe_operation_mode:
+            choice = QMessageBox.StandardButton
+            notice = f"目标起点 ({x}, {z})，共 {len(targets)} 个区块，与已加载区块重叠 {overlap} 个。\n"
+            if QMessageBox.question(self, "确认粘贴区块", notice + self.write_notice(),
+                                    choice.Yes | choice.No, choice.No) != choice.Yes:
+                return
         if self.rendering:
             if not self.stop_worker():
                 QMessageBox.warning(self, "后台任务未停止", "后台地图任务仍在停止中，请稍后再粘贴区块。")
@@ -292,7 +302,12 @@ class ChunkActionsMixin:
             self.map_view.set_tile(cx, cz, image, protect_from_background=True)
         self.close_chunk_operation_dialog()
         self.set_loading(False)
-        self.status.showMessage(f"已粘贴 {len(changed_chunks)} 个区块到临时存档")
+        self._known_chunks.update(changed_chunks)
+        if changed_chunks:
+            self.map_view.set_scene_bounds(chunk_package.chunk_bounds(self._known_chunks))
+            self.map_view.viewport().update()
+            self.update_actions()
+        self.status.showMessage(f"已粘贴 {len(changed_chunks)} 个区块，{self.write_result()}")
 
     def on_chunk_delete_finished(self, deleted: int, chunks: object) -> None:
         deleted_chunks = set(chunks or [])
@@ -302,16 +317,24 @@ class ChunkActionsMixin:
         self.map_view.clear_selection()
         self.close_chunk_operation_dialog()
         self.set_loading(False)
-        self.status.showMessage(f"已从临时存档删除 {len(deleted_chunks)} 个区块，移除 {deleted} 条记录")
+        self._known_chunks.difference_update(deleted_chunks)
+        if not self._known_chunks:
+            self.map_view.set_empty_grid()
+            self.map_view.fit_to_map_bounds()
+        self.status.showMessage(f"已删除 {len(deleted_chunks)} 个区块，移除 {deleted} 条记录，{self.write_result()}")
         self.update_actions()
 
     def on_chunk_operation_progress(self, percent: int, message: str) -> None:
-        if self.chunk_operation_dialog is not None:
-            self.chunk_operation_dialog.setValue(max(0, min(100, int(percent))))
-            self.chunk_operation_dialog.setLabelText(message)
+        dialog = self.chunk_operation_dialog
+        if dialog is None:
+            return
+        value = max(0, min(100, int(percent)))
         self.progress.setVisible(True)
-        self.progress.setValue(max(0, min(100, int(percent))))
+        self.progress.setValue(value)
         self.status.showMessage(message)
+        dialog.setLabelText(message)
+        # A modal setValue processes events and may run the completion slot.
+        dialog.setValue(value)
 
     def on_chunk_operation_failed(self, title: str, message: str) -> None:
         self.close_chunk_operation_dialog()

@@ -4,6 +4,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QListWidgetItem, QMenu, QMessageBox
 
 from core.player_data import PlayerEntry, clear_players, delete_player, scan_players
+from ui.host_tasks import run_io
 from ui.player_dialog import PlayerDialog
 
 
@@ -19,10 +20,12 @@ class PlayerActionsMixin:
             self.rendering = False
         try:
             self.session.close_for_raw_access()
-            self.player_entries = scan_players(self.session.info.world_path)
+            path = self.session.info.world_path
+            self.player_entries = run_io(self, "正在读取玩家", lambda: scan_players(path))
             self.populate_player_list()
             self.status.showMessage(f"已读取 {len(self.player_entries)} 个玩家记录")
         except Exception as exc:
+            self.player_count_label.setText("读取失败")
             QMessageBox.critical(self, "读取玩家失败", str(exc))
         self.update_actions()
 
@@ -70,8 +73,13 @@ class PlayerActionsMixin:
             return
         if player.parsed and not self.resource_pack_panel.prompt_if_needed():
             return
-        dialog = PlayerDialog(self.session.info.world_path, player, self)
+        from core.player_data import restore_player_from_raw
+        editable = restore_player_from_raw(player) if player.parsed else player
+        dialog = PlayerDialog(self.session.info.world_path, editable, self)
         dialog.exec()
+        if dialog.written:
+            self.load_players()
+        self.update_actions()
 
     def show_player_context_menu(self, pos) -> None:
         player = self._selected_player(self.player_list.itemAt(pos))
@@ -82,7 +90,7 @@ class PlayerActionsMixin:
         chosen = menu.exec(self.player_list.mapToGlobal(pos))
         if chosen != delete_action:
             return
-        result = QMessageBox.question(self, "删除玩家", f"确定删除玩家记录“{player.key_text}”吗？此操作只修改临时存档。")
+        result = QMessageBox.question(self, "删除玩家", f"确定删除玩家记录“{player.key_text}”吗？{self.write_notice()}")
         if result != QMessageBox.StandardButton.Yes:
             return
         try:
@@ -97,7 +105,7 @@ class PlayerActionsMixin:
         if not self.session or not self.session.info:
             QMessageBox.warning(self, "无法清空", "请先打开一个存档。")
             return
-        result = QMessageBox.question(self, "清空玩家", "确定删除所有玩家记录吗？包括 local player。此操作只修改临时存档。")
+        result = QMessageBox.question(self, "清空玩家", f"确定删除所有玩家记录吗？包括 local player。{self.write_notice()}")
         if result != QMessageBox.StandardButton.Yes:
             return
         try:

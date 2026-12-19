@@ -252,7 +252,7 @@ class RuntimeMixin(ExtensionMixin):
         spacing = max(0, min(8, (available - total * width) // (total - 1))) if pins else 8
         if layout.spacing() != spacing:
             layout.setSpacing(spacing)
-        key = (slots, tuple((p["id"], p["version"]) for p in pins))
+        key = (slots, width, tuple((p["id"], p["version"]) for p in pins))
         if self.pin_key == key:
             return
         self.pin_key = key
@@ -268,7 +268,7 @@ class RuntimeMixin(ExtensionMixin):
             btn.setObjectName("moduleButton")
             btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             btn.setIcon(icon_for(p))
-            btn.setText(btn.fontMetrics().elidedText(p["name"], Qt.TextElideMode.ElideRight, 76))
+            btn.setText(btn.fontMetrics().elidedText(p["name"], Qt.TextElideMode.ElideRight, max(56, width - 26)))
             btn.setToolTip(p["name"])
             btn.clicked.connect(lambda checked=False, p=p: self._open_plugin(p))
             layout.insertWidget(layout.count()-2, btn)

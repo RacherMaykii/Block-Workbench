@@ -34,7 +34,7 @@ class ChunkPanel:
         sub_nav_layout.setContentsMargins(0, 0, 0, 0)
         sub_nav_layout.setSpacing(6)
 
-        clip_button = QPushButton("区块剪辑")
+        clip_button = QPushButton("剪辑")
         clip_button.setObjectName("subModuleButton")
         clip_button.setCheckable(True)
         clip_button.setChecked(True)
@@ -42,7 +42,7 @@ class ChunkPanel:
         clip_button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
         more_button = QToolButton()
-        more_button.setText("更多功能")
+        more_button.setText("更多")
         more_button.setObjectName("subModuleButton")
         more_button.setCheckable(True)
         more_button.setMinimumWidth(0)
@@ -50,7 +50,12 @@ class ChunkPanel:
         more_button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         more_button.clicked.connect(self.host.open_more_functions)
 
-        sub_nav_layout.addWidget(clip_button, 1)
+        biome = self.host.chunk_biome_button = QPushButton("生物群系")
+        biome.setObjectName("subModuleButton")
+        biome.setCheckable(True)
+        biome.clicked.connect(self.host.open_biome_editor)
+        sub_nav_layout.addWidget(clip_button, 2)
+        sub_nav_layout.addWidget(biome, 3)
         sub_nav_layout.addWidget(more_button, 1)
         layout.addWidget(sub_nav)
 

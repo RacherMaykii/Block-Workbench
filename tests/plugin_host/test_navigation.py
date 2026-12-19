@@ -28,20 +28,70 @@ class PluginNavigationTests(unittest.TestCase):
             self.window = MainWindow()
         self.addCleanup(lambda: delete(self.window))
 
-    def test_no_world_more_navigation_and_builtin_guard(self):
-        self.window.open_more_functions()
-        page = self.window.more_functions_page
-        self.assertIs(self.window.chunk_center_stack.currentWidget(), page)
+    def test_no_more_tab_without_chunk_extensions(self):
+        w = self.window
+        page = w.more_functions_page
+        self.assertTrue(w.chunk_more_button.isHidden())
+        self.assertEqual(page.feature_layout.count(), 0)
         self.assertTrue(page.import_button.isEnabled())
         self.assertFalse(page.isAncestorOf(page.import_button))
-        self.assertTrue(self.window.right_stack.isHidden())
-        with patch("ui.more_functions_page.QMessageBox.information") as info:
-            page._open_biome()
-        info.assert_called_once()
-        self.window.switch_module(2)
-        self.window.switch_module(1)
-        self.assertIs(self.window.chunk_center_stack.currentWidget(), page)
-        self.assertTrue(self.window.right_stack.isHidden())
+        w.switch_module(1)
+        w.chunk_biome_button.click()
+        self.assertEqual(w.chunk_center_stack.currentIndex(), 1)
+        w.open_more_functions()
+        self.assertEqual(w.chunk_center_stack.currentIndex(), 1)
+
+    def test_more_tracks_enabled_actions_and_falls_back_without_leaving_plugin_center(self):
+        w = self.window
+        page = w.more_functions_page
+        plugin = {"id": "sample", "name": "Sample", "version": "0.1.0"}
+        with patch.object(page.manager, "list_installed", return_value=[plugin]):
+            page.refresh()
+            self.assertFalse(w.chunk_more_button.isHidden())
+            self.assertEqual(page.feature_layout.count(), 1)
+            w.open_more_functions()
+            self.assertIs(w.chunk_center_stack.currentWidget(), page)
+            self.assertTrue(w.right_stack.isHidden())
+            w.switch_module(w.plugins_index)
+            page.change("sample", enabled=False)
+            self.assertTrue(w.chunk_more_button.isHidden())
+            self.assertEqual(w.center_stack.currentIndex(), w.plugins_index)
+            self.assertEqual(w.chunk_center_stack.currentIndex(), 0)
+            self.assertTrue(w.chunk_clip_button.isChecked())
+            page.change("sample", enabled=True)
+            self.assertFalse(w.chunk_more_button.isHidden())
+            page.change("@ui", shortcuts=False)
+            self.assertTrue(w.chunk_more_button.isHidden())
+
+    def test_header_reserves_caption_space_with_many_pins(self):
+
+        w = self.window
+        page = w.more_functions_page
+        plugins = [{"id": f"sample{i}", "name": "Sample plugin", "version": "1.0.0"} for i in range(10)]
+        for plugin in plugins:
+            page.prefs.update(plugin["id"], pinned=True)
+        with patch.object(page.manager, "list_installed", return_value=plugins):
+            page.refresh()
+        header = w.app_header
+        if header.controls is None:
+            header.integrated = True
+            header.prepare_caption()
+        controls = header.controls
+        w.show()
+        for width in (1360, 980, 1126, 1200):
+            w.resize(width, 700)
+            self.app.processEvents()
+            last = w.module_buttons[-1]
+            edge = last.mapTo(w.app_header, last.rect().topRight()).x()
+            self.assertLess(edge, controls.x())
+            self.assertEqual(controls.size(), last.size(), f"width={width}")
+            self.assertEqual(controls.y(), last.mapTo(header, last.rect().topLeft()).y())
+            self.assertEqual(controls.close_button.width(), controls.width())
+            self.assertLess(controls.close_button.geometry().bottom(), controls.minimize_button.y())
+            self.assertLess(controls.minimize_button.geometry().right(), controls.maximize_button.x())
+            self.assertLessEqual(controls.geometry().right(), header.width() - 1)
+            self.assertTrue(page.pin_buttons)
+            self.assertTrue(w.module_buttons[0].isVisible())
 
     def test_failed_plugin_stays_disabled_on_refresh(self):
         page = self.window.more_functions_page
@@ -51,7 +101,7 @@ class PluginNavigationTests(unittest.TestCase):
             page._open_plugin(plugin)
             page.refresh()
         self.assertEqual(self.window.chunk_center_stack.count(), count)
-        self.assertFalse(page.feature_layout.itemAtPosition(0, 1).widget().isEnabled())
+        self.assertFalse(page.feature_layout.itemAtPosition(0, 0).widget().isEnabled())
 
     def test_page_uses_plugin_scoped_api(self):
         page = self.window.more_functions_page
@@ -114,7 +164,9 @@ class PluginNavigationTests(unittest.TestCase):
             self.assertNotIn("sample", page.pages)
 
             information.reset_mock()
-            self.window.session = SimpleNamespace(is_open=True, info=SimpleNamespace(safe_operation_mode=True))
+            root = Path(self.temp.name)
+            info = SimpleNamespace(safe_operation_mode=True, original_path=root / "original", world_path=root / "copy")
+            self.window.session = SimpleNamespace(is_open=True, info=info)
             self.window.map_view.map_bounds = (-2, -2, 2, 2)
             self.window.map_view.selected = {(-1, -1), (-1, 0), (0, -1)}
             page._open_plugin(plugin)
@@ -133,6 +185,7 @@ class PluginNavigationTests(unittest.TestCase):
         with patch.object(page.manager, "list_installed", return_value=[plugin]):
             page.refresh()
         self.assertFalse(self.window.plugin_actions_group.isHidden())
+        self.assertTrue(self.window.chunk_more_button.isHidden())
         self.assertEqual(self.window.plugin_actions_layout.itemAt(0).widget().text(), "AI建筑")
 
         content = QWidget()

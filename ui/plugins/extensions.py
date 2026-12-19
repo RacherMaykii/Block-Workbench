@@ -70,6 +70,8 @@ class ExtensionMixin:
 
     def conflict(self, key, pid, installed):
         seq = QKeySequence(key)
+        if seq in (QKeySequence("Ctrl+0"), QKeySequence("Ctrl+Shift+S")):
+            return True
         if seq.count() != 1 or not seq[0].keyboardModifiers() & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier):
             return True
         if any(p["id"] != pid and self.prefs.get(p["id"]).get("shortcut") == key for p in installed):

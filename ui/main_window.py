@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QProgressDialog,
     QPushButton,
-    QSizePolicy,
+    QSizePolicy, QSplitter,
     QSpinBox,
     QStackedWidget,
     QScrollArea,
@@ -104,7 +104,15 @@ from ui.workers import (
 )
 
 
+from ui.session_actions import SessionActions
+from ui.workspace import Workspace
+from ui.app_header import AppHeader
+from ui.host_tasks import run_io
+
+
 class MainWindow(
+    SessionActions,
+    Workspace,
     ArchiveActionsMixin,
     BiomeActionsMixin,
     CacheActionsMixin,
@@ -124,7 +132,14 @@ class MainWindow(
         ensure_app_dirs()
         self.setWindowTitle("Block Workbench / 方块工坊")
         self.resize(1360, 860)
-        self.setMinimumSize(1200, 700)  # 添加最小尺寸约束
+        self.setMinimumSize(980, 600)
+        self._area_pending = set()
+        self._known_chunks = set()
+        self._workspace = False
+        self._focus_mode = False
+        self._failed_views = set()
+        self._scanned_views = set()
+        self._preview_partial = False
         self.session: WorldSession | None = None
         self.dimension = "minecraft:overworld"
         self.current_package: object | None = None
@@ -257,17 +272,14 @@ class MainWindow(
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
-        header = QFrame()
-        header.setObjectName("appHeader")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(16, 10, 16, 10)
-        header_layout.setSpacing(12)
+        header = self.app_header = AppHeader(self)
+        header_layout = header.row
 
-        app_icon = QLabel()
+        app_icon = self.brand_icon = QLabel()
         app_icon.setObjectName("appIcon")
         icon_path = RESOURCES / "app_icons" / "app_icon_s.png"
         if icon_path.exists():
-            pixmap = QPixmap(str(icon_path)).scaled(96, 96, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            pixmap = QPixmap(str(icon_path)).scaled(82, 82, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             app_icon.setPixmap(pixmap)
             app_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
         header_layout.addWidget(app_icon)
@@ -278,12 +290,13 @@ class MainWindow(
         title.setObjectName("appTitle")
         english_title = QLabel("Block Workbench")
         english_title.setObjectName("appEnglishTitle")
-        subtitle = QLabel("Craft Your Bedrock World - 重塑你的基岩世界")
-        subtitle.setObjectName("appSubtitle")
+
         title_block.addWidget(title)
         title_block.addWidget(english_title)
-        title_block.addWidget(subtitle)
-        header_layout.addLayout(title_block)
+        self.brand = QWidget()
+        title_block.setContentsMargins(0, 0, 0, 0)
+        self.brand.setLayout(title_block)
+        header_layout.addWidget(self.brand)
         header_layout.addStretch(1)
 
         # 右侧模块按钮
@@ -323,14 +336,16 @@ class MainWindow(
         header_layout.addWidget(module_container)
         root_layout.addWidget(header)
 
-        body = QHBoxLayout()
-        body.setContentsMargins(12, 12, 12, 12)
-        body.setSpacing(12)
-        root_layout.addLayout(body, 1)
-
+        body = self.splitter = QSplitter(Qt.Orientation.Horizontal)
+        body.setHandleWidth(8)
+        body.setChildrenCollapsible(False)
+        body.setContentsMargins(8, 6, 8, 6)
+        root_layout.addWidget(body, 1)
         self.side_stack = QStackedWidget()
         self.side_stack.setObjectName("sideStack")
-        self.side_stack.setFixedWidth(260)
+        self.side_stack.setMinimumWidth(236)
+        self.side_stack.setMaximumWidth(460)
+        self.side_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.side_stack.addWidget(self._scrollable_panel(self._build_archive_page()))
         self.side_stack.addWidget(self._scrollable_panel(self._build_chunk_page()))
         self.side_stack.addWidget(self._scrollable_panel(self._build_map_art_side_page()))
@@ -343,7 +358,12 @@ class MainWindow(
 
         self.center_stack = QStackedWidget()
         self.center_stack.setObjectName("centerStack")
-        self.center_stack.addWidget(self._build_archive_center_page())
+        self.center_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
+        self.center_stack.setMinimumWidth(380)
+        self.archive_stack = QStackedWidget()
+        self.archive_stack.addWidget(self.build_home())
+        self.archive_stack.addWidget(self._build_archive_center_page())
+        self.center_stack.addWidget(self.archive_stack)
         center_panel = QFrame()
         center_panel.setObjectName("mapPanel")
         center_layout = QVBoxLayout(center_panel)
@@ -360,7 +380,7 @@ class MainWindow(
         title_block.setSpacing(2)
         self.map_title = QLabel("地图预览")
         self.map_title.setObjectName("panelTitle")
-        self.map_hint = QLabel("左键选择/放置预览，右键拖动画布，滚轮缩放")
+        self.map_hint = QLabel("左键选择，右键平移")
         self.map_hint.setObjectName("mutedText")
         title_block.addWidget(self.map_title)
         title_block.addWidget(self.map_hint)
@@ -369,11 +389,11 @@ class MainWindow(
         map_bar_layout.addStretch(1)
         map_bar_layout.addWidget(QLabel("预览精度"))
         self.precision_combo = QComboBox()
-        self.precision_combo.addItem("8x8 方块/像素（默认）", 8)
-        self.precision_combo.addItem("16x16 方块/像素（最快）", 16)
-        self.precision_combo.addItem("4x4 方块/像素", 4)
-        self.precision_combo.addItem("2x2 方块/像素", 2)
-        self.precision_combo.addItem("1x1 方块/像素（细）", 1)
+        self.precision_combo.addItem("8×8 方块/像素", 8)
+        self.precision_combo.addItem("16×16 方块/像素", 16)
+        self.precision_combo.addItem("4×4 方块/像素", 4)
+        self.precision_combo.addItem("2×2 方块/像素", 2)
+        self.precision_combo.addItem("1×1 方块/像素", 1)
         for index in range(self.precision_combo.count()):
             if int(self.precision_combo.itemData(index)) == self.render_step:
                 self.precision_combo.setCurrentIndex(index)
@@ -395,10 +415,12 @@ class MainWindow(
         self.center_stack.addWidget(self._build_world_tools_center_page())
         self.center_stack.addWidget(self.more_functions_page.workspace)
         self.settings_index = self.center_stack.addWidget(self._build_settings_center_page())
-        body.addWidget(self.center_stack, 1)
+        body.addWidget(self.center_stack)
 
         self.right_stack = QStackedWidget()
-        self.right_stack.setFixedWidth(280)
+        self.right_stack.setMinimumWidth(258)
+        self.right_stack.setMaximumWidth(460)
+        self.right_stack.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Ignored)
         self.library_panel = QFrame()
         self.library_panel.setObjectName("libraryPanel")
         library_layout = QVBoxLayout(self.library_panel)
@@ -428,13 +450,17 @@ class MainWindow(
         self.right_stack.addWidget(self._scrollable_panel(self.biome_right_panel))
         body.addWidget(self.right_stack)
 
+        self.build_workspace(root_layout)
         self.switch_module(0)
         self.setCentralWidget(root)
+        self.app_header.prepare_caption()
 
     def _build_biome_right_panel(self) -> QWidget:
         return self.biome_panel_builder.build_right_panel()
 
     def open_more_functions(self) -> None:
+        if not self.more_functions_page.feature_layout.count():
+            return
         if self._thread_is_running(self.biome_apply_thread) or self._thread_is_running(self.biome_load_thread):
             self.status.showMessage("请等待生物群系任务结束后再切换。")
             return
@@ -445,8 +471,8 @@ class MainWindow(
         self.chunk_side_stack.setCurrentIndex(0)
         self.chunk_clip_button.setChecked(False)
         self.chunk_more_button.setChecked(True)
-        self.right_stack.setVisible(False)
-        self.status.showMessage("更多功能：生物群系修改与区块插件")
+        self.sync_workspace()
+        self.status.showMessage("区块插件")
 
     def _build_archive_page(self) -> QWidget:
         return self.archive_panel_builder.build_page()
@@ -502,12 +528,12 @@ class MainWindow(
         title = QLabel(title_text)
         title.setObjectName("panelTitle")
         hint = QLabel(hint_text)
+        hint.setWordWrap(True)
         hint.setObjectName("mutedText")
         title_block.addWidget(title)
         title_block.addWidget(hint)
         
-        header_layout.addLayout(title_block)
-        header_layout.addStretch(1)
+        header_layout.addLayout(title_block, 1)
         layout.addWidget(header)
         return page, layout, header_layout
 
@@ -792,13 +818,13 @@ class MainWindow(
     def switch_module(self, index: int, *, workspace=False) -> None:
         if not workspace:
             self.more_functions_page.leave()
-        self.side_stack.setVisible(not workspace)
+        self._workspace = workspace
         if hasattr(self, "side_stack"):
             self.side_stack.setCurrentIndex(index)
         if hasattr(self, "center_stack"):
             self.center_stack.setCurrentIndex(index)
         if hasattr(self, "right_stack"):
-            self.right_stack.setVisible(index == 1 and self.chunk_center_stack.currentIndex() < 2)
+
             if index == 1 and hasattr(self, "chunk_center_stack"):
                 self.right_stack.setCurrentIndex(1 if self.chunk_center_stack.currentIndex() == 1 else 0)
         if hasattr(self, "module_buttons"):
@@ -833,11 +859,12 @@ class MainWindow(
         can_open = not self.loading and not chunk_operation_busy and not biome_busy
         can_save = is_open and not self.loading and not chunk_operation_busy and not biome_busy
         can_save_as = is_open and not self.loading and not chunk_operation_busy and not biome_busy
-        can_copy = is_open and has_selection and not self.loading and not chunk_operation_busy and not biome_busy
+        has_data = has_map and bool(self._known_chunks)
+        can_copy = is_open and has_data and has_selection and not self.loading and not chunk_operation_busy and not biome_busy
         can_paste = is_open and has_paste and not self.loading and not chunk_operation_busy and not biome_busy
-        can_delete = is_open and has_selection and not self.loading and not chunk_operation_busy and not biome_busy
+        can_delete = is_open and has_data and has_selection and not self.loading and not chunk_operation_busy and not biome_busy
         can_clear = is_open and (has_selection or bool(self.current_package)) and not self.loading and not chunk_operation_busy and not biome_busy
-        can_export = has_map and not self.loading and not self.rendering and not chunk_operation_busy and not biome_busy
+        can_export = has_data and not self._preview_partial and not self.loading and not self.rendering and not chunk_operation_busy and not biome_busy
         can_load_chunk_map = is_open and not self.loading and not self.rendering and not chunk_operation_busy and not biome_busy
         map_art_busy = self._thread_is_running(self.map_art_thread) or self._thread_is_running(self.map_art_cleanup_thread)
         can_scan_map_art = is_open and not self.loading and not map_art_busy and not chunk_operation_busy and not biome_busy
@@ -862,6 +889,8 @@ class MainWindow(
 
         self.export_png_action.setEnabled(can_export)
 
+        self._set_button_available(self.new_world_button, can_open and not self.rendering,
+                                   "请等待当前任务完成后再新建存档。")
         self._set_button_available(self.open_button, can_open, base_reason() or "当前无法打开新存档。")
         self._set_button_available(self.save_button, can_save, needs_world_reason())
         self.save_button.setText("保存回原存档" if session_safe_mode or not is_open else "直接模式：无需保存")
@@ -883,6 +912,7 @@ class MainWindow(
         self._set_button_available(self.clear_selection_button, can_clear, base_reason() or ("请先打开一个存档。" if not is_open else "当前没有选区或区块库选择可清除。"))
         self._set_button_available(self.export_button, can_export, base_reason(allow_rendering=False) or ("请先加载区块地图。" if not has_map else "当前不能导出图像。"))
         if hasattr(self, "chunk_more_button"):
+            self._set_button_available(self.chunk_biome_button, not self.loading and not chunk_operation_busy and not biome_busy, base_reason())
             self._set_button_available(self.chunk_more_button, not self.loading and not chunk_operation_busy and not biome_busy, base_reason())
         if hasattr(self, "load_biome_button"):
             self._set_button_available(self.load_biome_button, is_open and not self.loading and not chunk_operation_busy and not biome_busy, base_reason() or "请先打开一个存档。")
@@ -912,6 +942,8 @@ class MainWindow(
             icon_path = RESOURCES / "app_icons" / icon_name
             if icon_path.exists():
                 self.archive_button.setIcon(QIcon(str(icon_path)))
+        if hasattr(self, "workspace_timer"):
+            self.sync_workspace()
 
     def _thread_is_running(self, thread: QThread | None) -> bool:
         return thread_is_running(thread)
@@ -979,6 +1011,15 @@ class MainWindow(
         return True
 
     def reset_session_content_state(self, world_label: str = "") -> None:
+        self.biome_autosave_timer.stop()
+        self.biome_filter_refresh_timer.stop()
+        self._area_pending.clear()
+        self._known_chunks.clear()
+        self._failed_views.clear()
+        self._scanned_views.clear()
+        self._preview_partial = False
+        self.map_title.setText("地图预览")
+        self._level_pending = self._score_pending = self._biome_pending = self._saved_once = False
         self.map_cache_namespace = None
         self.pending_precision_reload = False
         self.current_package = None
@@ -1060,6 +1101,7 @@ class MainWindow(
             hex_view = getattr(self, f"{attr}_hex", None)
             if isinstance(table, QTableWidget):
                 table.setProperty("records", [])
+                table.setProperty("original_keys", [])
                 table.setRowCount(0)
             if isinstance(tree, QTreeWidget):
                 tree.clear()
@@ -1097,48 +1139,6 @@ class MainWindow(
             return True
         return False
 
-    def open_session_only(self, world: Path) -> None:
-        if self._plugin_tasks_pending():
-            return
-        progress_dialog: QProgressDialog | None = None
-        try:
-            if not self.stop_worker():
-                QMessageBox.warning(self, "后台任务未停止", "后台地图任务仍在停止中，请稍后再打开存档。")
-                return
-            if not self.stop_content_workers():
-                QMessageBox.warning(self, "后台任务未停止", "后台内容任务仍在停止中，请稍后再打开存档。")
-                return
-            if self.rendering:
-                self.rendering = False
-                self.progress.setVisible(False)
-            safe_mode = self.settings.safe_operation_mode
-            self.set_loading(True, "正在复制并打开存档" if safe_mode else "正在直接打开存档")
-            progress_dialog = self._show_modal_progress(
-                "打开存档",
-                "正在复制存档到临时工作区..." if safe_mode else "正在直接打开原存档...",
-            )
-            session = WorldSession()
-            if safe_mode:
-                _, dimension = session.open_world_copy(world)
-            else:
-                _, dimension = session.open_world_direct(world)
-            self.session = session
-            self.dimension = dimension
-            self.reset_session_content_state(world.name)
-            if safe_mode:
-                self.status.showMessage("存档已打开。当前为安全模式，修改会先写入临时副本。")
-            else:
-                self.status.showMessage("存档已打开。当前为直接操作模式，修改会直接写入原存档。")
-            self.load_level_dat_info(reset_default=True)
-            if progress_dialog is not None:
-                progress_dialog.close()
-            self.set_loading(False)
-            self.update_actions()
-        except Exception as exc:
-            if progress_dialog is not None:
-                progress_dialog.close()
-            self.set_loading(False)
-            QMessageBox.critical(self, "打开失败", str(exc))
 
     def recover_session_only(self) -> None:
         try:
@@ -1159,6 +1159,9 @@ class MainWindow(
             return
         if not self.resource_pack_panel.prompt_if_needed():
             return
+        self._start_chunk_preview()
+
+    def _start_chunk_preview(self) -> None:
         if self._thread_is_running(self.map_art_thread):
             self.map_art_thread.quit()
             self.map_art_thread.wait(10000)
@@ -1176,12 +1179,15 @@ class MainWindow(
             self.start_open_worker(world_path=self.session.info.original_path, recover=False)
 
     def start_open_worker(self, world_path: Path | None = None, recover: bool = False) -> None:
+        self._preview_partial = False
+        self._failed_views.discard("map")
         self.map_view.reset()
         self.map_view.set_chunk_pixels(16 // self.render_step)
         self.current_package = None
         self.library_list.clearSelection()
         self.map_view.set_paste_preview(None)
-        self.set_loading(True, "正在打开存档")
+        self.map_title.setText("地图预览")
+        self.set_loading(True, "正在加载区块地图")
         worker_safe_mode = True
         if recover:
             worker_safe_mode = True
@@ -1209,30 +1215,52 @@ class MainWindow(
         self.worker.failed.connect(self.on_world_failed)
         self.worker.finished.connect(self.worker_thread.quit)
         self.worker.failed.connect(self.worker_thread.quit)
-        self.worker_thread.finished.connect(lambda: setattr(self, "worker_thread", None))
+        thread = self.worker_thread
+        thread.finished.connect(lambda: self._map_thread_stopped(thread))
         self.worker_thread.finished.connect(self.worker_thread.deleteLater)
         self.worker_thread.start()
 
+    def _outdated_preview(self):
+        sender = self.sender()
+        return isinstance(sender, OpenWorldWorker) and sender is not self.worker
+
+    def _map_thread_stopped(self, thread):
+        if self.worker_thread is thread:
+            self.worker_thread = None
+            self.update_actions()
+
     def on_load_progress(self, percent: int, message: str) -> None:
+        if self._outdated_preview():
+            return
         self.progress.setValue(percent)
         self.status.showMessage(message)
 
     def on_tile_ready(self, cx: int, cz: int, image) -> None:
+        if self._outdated_preview():
+            return
         started = perf_counter()
         self.map_view.add_tile(cx, cz, image)
         diagnostics.record_stage("I. UI 绘制", perf_counter() - started)
 
     def on_region_tile_ready(self, origin_cx: int, origin_cz: int, tile_chunks: int, image) -> None:
+        if self._outdated_preview():
+            return
         started = perf_counter()
         self.map_view.add_region_tile(origin_cx, origin_cz, tile_chunks, image)
         diagnostics.record_stage("I. UI 绘制", perf_counter() - started)
 
     def on_world_ready(self, session: WorldSession, dimension: str, coords: object, bounds: tuple) -> None:
+        if self._outdated_preview():
+            return
         self.session = session
         self.dimension = dimension
+        self._known_chunks = set(coords)
         self.map_cache_namespace = getattr(self.worker, "cache_namespace", None)
-        self.map_view.set_scene_bounds(bounds)
-        self.map_view.show_grass_placeholder(bounds)
+        if self._known_chunks:
+            self.map_view.set_scene_bounds(bounds)
+            self.map_view.show_grass_placeholder(bounds)
+        else:
+            self.map_view.set_empty_grid()
         self.map_view.fit_to_map_bounds()
         self.set_loading(False)
         self.rendering = True
@@ -1242,11 +1270,17 @@ class MainWindow(
         self.update_actions()
 
     def on_world_loaded(self, session: WorldSession, dimension: str, coords: object, bounds: tuple, cancelled: bool = False) -> None:
+        if self._outdated_preview():
+            return
         self.session = session
         self.dimension = dimension
         if cancelled:
             self.rendering = False
+            self.set_loading(False)
             self.map_view.hide_grass_placeholder()
+            self._preview_partial = True
+            self.map_title.setText("预览未完成")
+            self.status.showMessage("地图渲染已停止，重新加载可补全预览。")
             if self.pending_precision_reload:
                 self.pending_precision_reload = False
                 self.reload_current_world_preview()
@@ -1255,7 +1289,7 @@ class MainWindow(
         self.rendering = False
         self.progress.setVisible(False)
         self.map_view.hide_grass_placeholder()
-        self.status.showMessage("地图加载完成")
+        self.status.showMessage("地图加载完成" if coords else "空白地图 · 可从区块库选择区块包，点击网格或定位后粘贴。")
         self.coord_label.setText(f"{dimension} | {len(coords)} 个区块")
         diagnostics.log_summary()
         self.refresh_console_output()
@@ -1270,6 +1304,12 @@ class MainWindow(
             if self._thread_is_running(self.worker_thread):
                 self.status.showMessage("后台地图任务仍在停止中，请稍后再试。")
                 return False
+        if self.rendering:
+            self.map_view.hide_grass_placeholder()
+            self._preview_partial = True
+            self.map_title.setText("预览未完成")
+        self.worker = None
+        self.pending_precision_reload = False
         return True
 
     def prepare_editing_operation(self):
@@ -1300,6 +1340,10 @@ class MainWindow(
             self.start_open_worker(world_path=self.session.info.original_path, recover=False)
 
     def on_world_failed(self, message: str) -> None:
+        if self._outdated_preview():
+            return
+        self._failed_views.add("map")
+        self.map_view.reset()
         self.rendering = False
         self.set_loading(False)
         QMessageBox.critical(self, "打开失败", message)
@@ -1418,7 +1462,7 @@ class MainWindow(
         result = QMessageBox.question(
             self,
             "清空传送门缓存",
-            "确定清空传送门缓存吗？这不会删除传送门方块，但游戏下次进入传送门时会重新计算映射。",
+            "确定清空传送门缓存吗？这不会删除传送门方块，但游戏下次进入传送门时会重新计算映射。" + self.write_notice(),
         )
         if result != QMessageBox.StandardButton.Yes:
             return
@@ -1432,7 +1476,7 @@ class MainWindow(
                     self.portal_scan_result.mappings,
                     [],
                 )
-            self.status.showMessage(f"已清空 {count} 条传送门缓存记录，保存后写回原存档")
+            self.status.showMessage(f"已清空 {count} 条传送门缓存记录，{self.write_result()}")
         except Exception as exc:
             QMessageBox.critical(self, "清空失败", str(exc))
         self.update_actions()
@@ -1452,6 +1496,7 @@ class MainWindow(
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
         if hasattr(self, "more_functions_page"):
+            self.app_header.sync()
             self.more_functions_page.layout_pins()
         self.update_map_art_icon_size()
 
@@ -1492,8 +1537,8 @@ class MainWindow(
         if not original_db.exists() or not working_db.exists():
             return True
         try:
-            original_bytes = directory_size_bytes(original_db)
-            working_bytes = directory_size_bytes(working_db)
+            original_bytes, working_bytes = run_io(self, "正在检查存档大小", lambda: (
+                directory_size_bytes(original_db), directory_size_bytes(working_db)))
         except Exception:
             return True
         if original_bytes <= 0:
@@ -1530,75 +1575,11 @@ class MainWindow(
         box.exec()
         return box.clickedButton() is continue_button
 
-    def save_world(self) -> None:
-        if self._plugin_tasks_pending():
-            return
-        if not self.session:
-            return
-        if self.session.info and not self.session.info.safe_operation_mode:
-            QMessageBox.information(self, "直接操作模式", "当前关闭了安全操作模式，修改已经直接写入原存档，无需再保存回原存档。")
-            return
-        if not self._confirm_save_with_db_size_warning("保存回原存档"):
-            return
-        progress_dialog: QProgressDialog | None = None
-        try:
-            if self.rendering:
-                if not self.stop_worker():
-                    QMessageBox.warning(self, "后台任务未停止", "后台地图任务仍在停止中，请稍后再保存。")
-                    return
-                self.rendering = False
-                self.progress.setVisible(False)
-            self.set_loading(True, "正在保存")
-            progress_dialog = self._show_modal_progress("保存存档", "正在保存回原存档...")
-            self.session.save_to_original()
-            self.more_functions_page.broadcast("on_world_saved")
-            if progress_dialog is not None:
-                progress_dialog.close()
-            self.set_loading(False)
-            QMessageBox.information(self, "保存完成", "已保存回原存档。")
-        except Exception as exc:
-            if progress_dialog is not None:
-                progress_dialog.close()
-            self.set_loading(False)
-            result = QMessageBox.question(self, "保存失败", f"覆盖原路径失败：{exc}\n是否另存为？")
-            if result == QMessageBox.StandardButton.Yes:
-                self.save_world_as()
-
-    def save_world_as(self) -> None:
-        if self._plugin_tasks_pending():
-            return
-        if not self.session or not self.session.info:
-            return
-        if self.rendering:
-            if not self.stop_worker():
-                QMessageBox.warning(self, "后台任务未停止", "后台地图任务仍在停止中，请稍后再另存为。")
-                return
-            self.rendering = False
-            self.progress.setVisible(False)
-        destination = QFileDialog.getExistingDirectory(self, "选择父目录（将新建存档文件夹，重名自动编号）", self._dialog_directory("save_as_dir"))
-        if not destination:
-            return
-        self._remember_dialog_path("save_as_dir", destination)
-        if not self._confirm_save_with_db_size_warning("另存为"):
-            return
-        save_as_dialog: QProgressDialog | None = None
-        try:
-            self.set_loading(True, "正在另存为")
-            save_as_dialog = self._show_modal_progress("另存为", "正在新建存档文件夹并复制...")
-            saved = self.session.save_as(Path(destination))
-            self.more_functions_page.broadcast("on_world_saved")
-            save_as_dialog.close()
-            self.set_loading(False)
-            note = "后续保存将写入这个新存档。" if self.session.info.safe_operation_mode else "直接操作模式仍在编辑原存档。"
-            QMessageBox.information(self, "保存完成", f"已新建存档文件夹：\n{saved}\n\n{note}")
-            self.update_actions()
-        except Exception as save_exc:
-            if save_as_dialog is not None:
-                save_as_dialog.close()
-            self.set_loading(False)
-            QMessageBox.critical(self, "另存为失败", str(save_exc))
 
     def closeEvent(self, event) -> None:
+        if self._io_busy:
+            event.ignore()
+            return
         if self.resource_pack_panel.job is not None:
             self.resource_pack_panel.stop()
             self.status.showMessage("正在取消资源安装，请稍后再退出。")
@@ -1612,9 +1593,16 @@ class MainWindow(
         if not plugins.center.can_leave() or not all(plugins.can_release(pid, closing=True) for pid in tuple(plugins.pages)):
             event.ignore()
             return
+        if not self.can_replace_session("退出方块工坊") or not self.stop_worker():
+            event.ignore()
+            return
+        if self._width_timer.isActive():
+            self.persist_workspace()
+        self.workspace_timer.stop()
+        self.biome_autosave_timer.stop()
+        self.biome_filter_refresh_timer.stop()
         for pid in tuple(plugins.pages):
             plugins._discard_plugin_cache(pid)
-        self.stop_worker()
         if self._thread_is_running(self.map_art_thread):
             self.map_art_thread.quit()
             self.map_art_thread.wait(10000)
@@ -1660,10 +1648,7 @@ class MainWindow(
                 diagnostics.cleanup_logs(self.settings.log_limit_mb, self.settings.log_keep_count)
             except Exception:
                 pass
-        cleanup_session = self.session or (self.worker.session if self.worker is not None else None)
-        if cleanup_session is None:
-            cleanup_session = WorldSession()
-        if cleanup_session:
-            cleanup_session.clear_temporary_session(include_caches=False)
+        if self.session_info():
+            self.session.clear_temporary_session(include_caches=False)
         super().closeEvent(event)
 

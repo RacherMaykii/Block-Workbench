@@ -6,6 +6,7 @@ from typing import Callable, TypeVar
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox, QTableWidget, QTableWidgetItem
 
+from ui.host_tasks import run_io
 from core.world_tools import CATEGORY_LABELS, DbRecord, delete_records, export_records_json, hex_preview, record_summary, scan_db_records, storage_health_report
 from ui.nbt_tree import populate_nbt_tree
 
@@ -32,7 +33,8 @@ class WorldToolsActionsMixin:
 
         def operation() -> None:
             self.session.close_for_raw_access()
-            stats = storage_health_report(self.session.info.world_path)
+            path = self.session.info.world_path
+            stats = run_io(self, "正在体检存档", lambda: storage_health_report(path))
             lines = ["存档体检报告", ""]
             stat_labels = {
                 "total_records": "总记录",
@@ -56,9 +58,13 @@ class WorldToolsActionsMixin:
             self.status.showMessage("存档体检完成")
 
         try:
-            self._run_world_tool_with_progress("存档体检", "正在扫描存档记录...", operation)
+            operation()
+            self._failed_views.discard("health")
+            self._scanned_views.add("health")
         except Exception as exc:
+            self._failed_views.add("health")
             QMessageBox.critical(self, "体检失败", str(exc))
+        self.sync_status()
 
     def scan_db_browser_records(self) -> None:
         if not self.session or not self.session.info:
@@ -68,16 +74,21 @@ class WorldToolsActionsMixin:
         def operation() -> None:
             self.session.close_for_raw_access()
             category = self.db_category_combo.currentData()
-            self.world_tool_records = scan_db_records(self.session.info.world_path, category=category, limit=2000)
+            path = self.session.info.world_path
+            self.world_tool_records = run_io(self, "正在扫描数据记录", lambda: scan_db_records(path, category=category, limit=2000))
             self.populate_record_table(self.db_record_table, self.world_tool_records)
             self.db_record_tree.clear()
             self.db_record_hex.clear()
             self.status.showMessage(f"已读取 {len(self.world_tool_records)} 条记录")
 
         try:
-            self._run_world_tool_with_progress("数据浏览器", "正在扫描 LevelDB 记录...", operation)
+            operation()
+            self._failed_views.discard("browser")
+            self._scanned_views.add("browser")
         except Exception as exc:
+            self._failed_views.add("browser")
             QMessageBox.critical(self, "扫描失败", str(exc))
+        self.sync_status()
 
     def show_selected_db_record(self) -> None:
         row = self.db_record_table.currentRow()
@@ -96,27 +107,30 @@ class WorldToolsActionsMixin:
             QMessageBox.warning(self, "无法扫描", "请先打开一个存档。")
             return
 
+        if category == "ticking_area" and self._area_pending and not self.confirm_reload("常加载区域"):
+            return
+
         def operation() -> None:
             self.session.close_for_raw_access()
-            records = scan_db_records(self.session.info.world_path, category=category)
+            path = self.session.info.world_path
+            title = f"正在扫描{CATEGORY_LABELS.get(category, category)}"
+            records = run_io(self, title, lambda: scan_db_records(path, category=category))
             table = self._category_table(category)
             table.setProperty("records", records)
             if category == "ticking_area":
+                self._area_pending.clear()
                 table.setProperty("original_keys", [record.key for record in records])
             self.populate_record_table(table, records)
             self.status.showMessage(f"{CATEGORY_LABELS.get(category, category)}：{len(records)} 条记录")
 
-        if show_progress:
-            label = CATEGORY_LABELS.get(category, category)
-            try:
-                self._run_world_tool_with_progress("扫描记录", f"正在扫描 {label} 记录...", operation)
-            except Exception as exc:
-                QMessageBox.critical(self, "扫描失败", str(exc))
-        else:
-            try:
-                operation()
-            except Exception as exc:
-                QMessageBox.critical(self, "扫描失败", str(exc))
+        try:
+            operation()
+            self._failed_views.discard(category)
+            self._scanned_views.add(category)
+        except Exception as exc:
+            self._failed_views.add(category)
+            QMessageBox.critical(self, "扫描失败", str(exc))
+        self.sync_status()
 
     def populate_record_table(self, table: QTableWidget, records: list[DbRecord]) -> None:
         table.setRowCount(len(records))
@@ -137,7 +151,7 @@ class WorldToolsActionsMixin:
             QMessageBox.information(self, "未选择记录", "请先选择要删除的记录。")
             return
         label = CATEGORY_LABELS.get(category, category)
-        result = QMessageBox.question(self, f"删除{label}", f"确定删除选中的 {len(records)} 条{label}记录吗？此操作只修改临时存档。")
+        result = QMessageBox.question(self, f"删除{label}", f"确定删除选中的 {len(records)} 条{label}记录吗？{self.write_notice()}")
         if result != QMessageBox.StandardButton.Yes:
             return
         self._delete_category_records(category, records)
@@ -152,19 +166,22 @@ class WorldToolsActionsMixin:
             QMessageBox.information(self, "没有记录", f"当前没有 {CATEGORY_LABELS.get(category, category)} 记录。")
             return
         label = CATEGORY_LABELS.get(category, category)
-        result = QMessageBox.question(self, f"清空{label}", f"确定清空全部 {len(records)} 条{label}记录吗？此操作只修改临时存档。")
+        result = QMessageBox.question(self, f"清空{label}", f"确定清空全部 {len(records)} 条{label}记录吗？{self.write_notice()}")
         if result != QMessageBox.StandardButton.Yes:
             return
         self._delete_category_records(category, records)
 
     def _delete_category_records(self, category: str, records: list[DbRecord]) -> None:
+        if category == "ticking_area" and self._area_pending:
+            QMessageBox.information(self, "尚有草稿", "请先保存已编辑的区域，或重新扫描放弃草稿。")
+            return
         if not self.session or not self.session.info:
             return
         try:
             self.session.close_for_raw_access()
             deleted = delete_records(self.session.info.world_path, [record.key for record in records])
             self.scan_category_records(category, show_progress=False)
-            self.status.showMessage(f"已删除 {deleted} 条{CATEGORY_LABELS.get(category, category)}记录，保存后写回原存档")
+            self.status.showMessage(f"已删除 {deleted} 条{CATEGORY_LABELS.get(category, category)}记录，{self.write_result()}")
         except Exception as exc:
             QMessageBox.critical(self, "删除失败", str(exc))
 

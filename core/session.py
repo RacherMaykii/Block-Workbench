@@ -20,6 +20,31 @@ from .plugin_baseline_files import MAX_BASELINE_BYTES, _directory_size, _file_ma
 _session_lock = RLock()
 
 
+def _preserve_previous(method):
+    """Roll back failed switches without discarding the open session."""
+    @wraps(method)
+    def open_session(self, original_path):
+        src, active = original_path.resolve(), CURRENT_SESSION.resolve()
+        if src.is_relative_to(active) or active.is_relative_to(src):
+            raise ValueError("不能打开临时工作目录或其上级目录。")
+        if not CURRENT_SESSION.exists():
+            return method(self, original_path)
+        previous = CURRENT_SESSION.with_name(f".previous-session-{time.time_ns()}")
+        CURRENT_SESSION.rename(previous)
+        old_info = self.info
+        try:
+            result = method(self, original_path)
+        except Exception:
+            self.info = old_info
+            if CURRENT_SESSION.exists():
+                shutil.rmtree(CURRENT_SESSION)
+            previous.rename(CURRENT_SESSION)
+            raise
+        shutil.rmtree(previous, ignore_errors=True)
+        return result
+    return open_session
+
+
 def _session_operation(method):
     @wraps(method)
     def guarded(self, *args, **kwargs):
@@ -88,6 +113,7 @@ class WorldSession:
         return
 
     @_session_operation
+    @_preserve_previous
     def open_world_copy(self, original_path: Path):
         started = time.perf_counter()
         operation_id = diagnostics.log_operation_start(
@@ -128,6 +154,7 @@ class WorldSession:
             raise
 
     @_session_operation
+    @_preserve_previous
     def open_world_direct(self, original_path: Path):
         started = time.perf_counter()
         operation_id = diagnostics.log_operation_start(

@@ -50,19 +50,15 @@ QFrame#appHeader {
     border-bottom: 1px solid #d9e1e4;
 }
 
-QLabel#appIcon {
-    width: 20px;
-    height: 20px;
-}
 
 QLabel#appTitle {
-    font-size: 26px;
+    font-size: 29px;
     font-weight: 700;
     color: #17202a;
 }
 
 QLabel#appEnglishTitle {
-    font-size: 16px;
+    font-size: 17px;
     font-weight: 600;
     color: #34454d;
 }
@@ -79,15 +75,62 @@ QFrame#moduleContainer {
 }
 
 QToolButton#moduleButton {
-    min-width: 85px;
-    min-height: 72px;
+    min-width: 78px;
+    min-height: 70px;
     padding: 4px 4px;
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
     color: #394950;
     icon-size: 44px;
+    font-size: 15px;
+}
+
+QFrame#appHeader[compact="true"] QToolButton#moduleButton {
+    min-width: 62px;
+    icon-size: 38px;
     font-size: 14px;
+}
+
+QFrame#windowControls {
+    background: transparent;
+    border: none;
+}
+
+QFrame#windowControls QToolButton {
+    font-family: "Segoe MDL2 Assets";
+    font-size: 14px;
+    color: #43565d;
+    background: #edf2f4;
+    border: none;
+    border-radius: 5px;
+    padding: 0;
+}
+
+QFrame#windowControls QToolButton:hover {
+    background: #d8eeea;
+    color: #08665d;
+}
+
+QFrame#windowControls QToolButton:pressed {
+    background: #0f766e;
+    color: white;
+}
+
+QFrame#windowControls QToolButton#windowClose {
+    color: #bb393e;
+    background: #fce8e9;
+    font-size: 16px;
+}
+
+QFrame#windowControls QToolButton#windowClose:hover {
+    color: white;
+    background: #d9343e;
+}
+
+QFrame#windowControls QToolButton#windowClose:pressed {
+    color: white;
+    background: #b4212b;
 }
 
 QToolButton#moduleButton::menu-indicator {
@@ -918,3 +961,33 @@ QTabWidget#pluginTabs QTabBar::tab {
     min-width: 36px;
     padding: 9px 8px;
 }
+QFrame#sessionStrip { background: #f5f9fa; border-bottom: 1px solid #d1dfe4; }
+QFrame#sessionStrip QPushButton { padding: 3px 9px; min-height: 20px; }
+QFrame#sessionStrip QPushButton:checked { background: #e2f3ef; border-color: #70b6ae; color: #076e65; }
+QPushButton#entryAction { background: #09766e; color: white; padding: 8px 18px; font-weight: bold; }
+QPushButton#entryAction:hover { background: #096660; }
+QSplitter::handle:hover { background: #9bcdc7; }
+
+QListWidget#recentWorlds { background: transparent; border: none; outline: none; }
+QListWidget#recentWorlds::item {
+    background: white; border: 1px solid #dbe5e8; border-radius: 7px;
+}
+QListWidget#recentWorlds::item:hover { background: #f0f9f7; border-color: #91c9bf; }
+QListWidget#recentWorlds::item:selected { background: #e4f4f1; border-color: #50a89e; }
+QFrame#worldRow { background: transparent; border: none; }
+QLabel#worldName { color: #192f3d; font-size: 16px; font-weight: bold; }
+QLabel#worldPath { color: #647887; font-size: 12px; }
+QLabel#worldDetail { color: #38555f; font-size: 12px; }
+QLabel#worldCover { background: #ecf2f3; border-radius: 4px; }
+QPushButton#worldOpen { background: #e7f5f2; color: #06675e; border-color: #aad7cf; font-weight: bold; padding: 0; }
+QPushButton#worldOpen:hover { background: #0f766e; color: white; border-color: #0f766e; }
+QPushButton#worldMore { color: #435966; background: transparent; padding: 0; border: none; font-weight: bold; }
+QPushButton#worldMore:hover { background: #dcebe9; color: #075d56; }
+
+QDialog#newWorld QFrame#creationPage { background: white; border: 1px solid #d7e2e5; border-radius: 7px; }
+QDialog#newWorld QPushButton#segment { border-radius: 0; min-height: 24px; padding: 5px 8px; }
+QDialog#newWorld QPushButton#segment[edge="first"] { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+QDialog#newWorld QPushButton#segment[edge="last"] { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
+QDialog#newWorld QPushButton#segment:checked { background: #0f766e; color: white; border-color: #0f766e; }
+QDialog#newWorld QPushButton#layerCommand { padding: 5px 6px; }
+QDialog#newWorld QListWidget::item { padding: 5px 8px; }

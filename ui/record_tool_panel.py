@@ -15,6 +15,7 @@ class RecordToolPanel:
         label = CATEGORY_LABELS.get(category, category)
         page, layout, header = self.host._tool_page(title, f"查看并管理 {label} 相关记录。")
         scan_button = self.host._action_button("扫描", lambda: self.host.scan_category_records(category), primary=True)
+        setattr(self.host, f"{self.host._category_attr(category)}_scan_button", scan_button)
         header.addWidget(scan_button)
         if exportable:
             export_button = self.host._action_button("导出列表", lambda: self.host.export_category_records(category))

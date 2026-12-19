@@ -201,6 +201,19 @@ class SettingsPanel:
         warning_layout.addWidget(
             self.host._section_note("这里的选项会影响底层数据库读取后端。如果你不知道这些功能是什么，请不要修改。")
         )
+        developer = QCheckBox("在插件中心显示开发者工具")
+        developer.setChecked(self.host.settings.developer_tools)
+
+        def toggle_developer(enabled):
+            self.host.settings.developer_tools = enabled
+            center = self.host.more_functions_page.center
+            center.side_buttons[2].setVisible(enabled)
+            if not enabled and center.stack.currentIndex() == 2:
+                center.show_section(0)
+            self.host.persist_workspace()
+
+        developer.toggled.connect(toggle_developer)
+        warning_layout.addWidget(developer)
         body_layout.addWidget(warning_group)
 
         backend_group = self.host._group("LevelDB 读取后端")

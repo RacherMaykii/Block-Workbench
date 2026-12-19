@@ -13,7 +13,7 @@ class ScoreboardPanel:
     def build(self) -> QWidget:
         page, layout, header = self.host._tool_page(
             "计分板",
-            "管理 scoreboard 记录中的主体和规则。修改只在点击保存后写入当前存档。",
+            "编辑主体和规则后，点击保存写入当前存档。",
         )
         self.host.scoreboard_scan_button = self.host._action_button("读取", self.host.load_scoreboard_tool, primary=True)
         self.host.scoreboard_save_button = self.host._action_button("保存", self.host.save_scoreboard_tool, primary=True)
@@ -45,7 +45,7 @@ class ScoreboardPanel:
         self.host.scoreboard_subject_table = QTableWidget(0, 8)
         self.host.scoreboard_subject_table.setObjectName("portalTable")
         self.host.scoreboard_subject_table.setHorizontalHeaderLabels(
-            ["序号", "类型", "名称/标识", "IdentityType", "玩家唯一ID", "实体ID", "FakePlayerName", "计分板主体ID"]
+            ["序号", "类型", "名称/标识", "身份类型", "玩家唯一ID", "实体ID", "虚拟玩家名", "计分板主体ID"]
         )
         self.host.scoreboard_subject_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.host.scoreboard_subject_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
@@ -92,7 +92,7 @@ class ScoreboardPanel:
         self.host.scoreboard_rule_score_table = QTableWidget(0, 7)
         self.host.scoreboard_rule_score_table.setObjectName("portalTable")
         self.host.scoreboard_rule_score_table.setHorizontalHeaderLabels(
-            ["类型", "名称/标识", "计分板主体ID", "分数", "玩家唯一ID", "实体ID", "FakePlayerName"]
+            ["类型", "名称/标识", "计分板主体ID", "分数", "玩家唯一ID", "实体ID", "虚拟玩家名"]
         )
         self.host.scoreboard_rule_score_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.host.scoreboard_rule_score_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)

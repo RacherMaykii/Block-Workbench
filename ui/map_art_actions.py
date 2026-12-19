@@ -43,7 +43,7 @@ class MapArtActionsMixin:
         for cx, cz in changed_chunks:
             self.map_view.remove_tile(cx, cz)
         self.status.showMessage(
-            f"已导入 {len(result.map_ids)} 张锁定地图并生成 {len(result.chest_positions)} 个箱子；保存后写回原存档"
+            f"已导入 {len(result.map_ids)} 张锁定地图并生成 {len(result.chest_positions)} 个箱子；{self.write_result()}"
         )
         self.start_map_art_scan()
 
@@ -138,7 +138,7 @@ class MapArtActionsMixin:
             self.map_art_entries[index] = MapArtEntry(entry.key, entry.key_text, dialog.replacement_image, color_length)
             self.populate_map_art_list()
             lock_text = "已锁定" if dialog.lock_map else "未锁定"
-            self.status.showMessage(f"已替换 {entry.key_text}（{lock_text}），保存后写回原存档")
+            self.status.showMessage(f"已替换 {entry.key_text}（{lock_text}），{self.write_result()}")
         except Exception as exc:
             QMessageBox.critical(self, "替换失败", str(exc))
 
@@ -150,7 +150,7 @@ class MapArtActionsMixin:
             self.map_art_entries[index] = MapArtEntry(entry.key, entry.key_text, image, entry.color_length)
             self.populate_map_art_list()
             break
-        self.status.showMessage(f"已替换 {key.decode('utf-8', errors='replace')}，保存后写回原存档")
+        self.status.showMessage(f"已替换 {key.decode('utf-8', errors='replace')}，{self.write_result()}")
 
     def on_map_art_batch_mode_changed(self, checked: bool) -> None:
         self.map_art_list.clearSelection()
@@ -206,7 +206,9 @@ class MapArtActionsMixin:
             QMessageBox.warning(self, "无法发送", f"无法从 {entry.key_text} 解析地图 ID。")
             return
         try:
-            players = scan_players(self.session.info.world_path)
+            from ui.host_tasks import run_io
+            path = self.session.info.world_path
+            players = run_io(self, "正在读取目标玩家", lambda: scan_players(path))
         except Exception as exc:
             QMessageBox.critical(self, "读取玩家失败", str(exc))
             return
@@ -298,7 +300,7 @@ class MapArtActionsMixin:
         if not entries:
             QMessageBox.information(self, "未选择地图画", "请先选择要删除的地图画。")
             return
-        result = QMessageBox.question(self, "删除地图画", f"确定删除选中的 {len(entries)} 条 map_* 地图画记录吗？此操作只修改临时存档。")
+        result = QMessageBox.question(self, "删除地图画", f"确定删除选中的 {len(entries)} 条 map_* 地图画记录吗？{self.write_notice()}")
         if result != QMessageBox.StandardButton.Yes:
             return
         try:
@@ -309,7 +311,7 @@ class MapArtActionsMixin:
             self.map_art_entries = [entry for entry in self.map_art_entries if entry.key not in key_set]
             self.populate_map_art_list()
             self.map_art_count_label.setText(f"{len(self.map_art_entries)} 张")
-            self.status.showMessage(f"已删除 {deleted} 张地图画，保存后写回原存档")
+            self.status.showMessage(f"已删除 {deleted} 张地图画，{self.write_result()}")
         except Exception as exc:
             QMessageBox.critical(self, "删除失败", str(exc))
 
@@ -373,7 +375,7 @@ class MapArtActionsMixin:
             self.map_art_entries = [entry for entry in self.map_art_entries if entry.key not in key_set]
             self.populate_map_art_list()
             self.map_art_count_label.setText(f"{len(self.map_art_entries)} 张" if list_was_loaded else "清理完成")
-            self.status.showMessage(f"已删除 {deleted} 张地图画，保存后写回原存档")
+            self.status.showMessage(f"已删除 {deleted} 张地图画，{self.write_result()}")
         except Exception as exc:
             QMessageBox.critical(self, "删除失败", str(exc))
 

@@ -262,7 +262,7 @@ class ArchiveActionsMixin:
         if not self.level_info:
             return
         if self.commit_level_editor_changes(refresh_tree=True):
-            self.status.showMessage("存档信息已写入临时副本，保存后写回原存档")
+            self.status.showMessage("存档信息" + self.write_result())
 
     def on_level_editor_changed(self, *args) -> None:
         if self.level_info_syncing or not self.level_info:
@@ -273,10 +273,14 @@ class ArchiveActionsMixin:
         if not self.level_info:
             return False
         try:
+            self._level_pending = True
+            seed = int(self.seed_edit.text().strip() or "0")
+            if not -(1 << 63) <= seed < 1 << 63:
+                raise ValueError
             set_string(self.level_info, "LevelName", self.level_name_edit.text().strip() or "World")
             set_int(self.level_info, "GameType", int(self.game_type_combo.currentData()))
             set_int(self.level_info, "Difficulty", int(self.difficulty_combo.currentData()))
-            set_long(self.level_info, "RandomSeed", int(self.seed_edit.text().strip() or "0"))
+            set_long(self.level_info, "RandomSeed", seed)
             set_int(self.level_info, "SpawnX", self.spawn_x_spin.value())
             set_int(self.level_info, "SpawnY", self.spawn_y_spin.value())
             set_int(self.level_info, "SpawnZ", self.spawn_z_spin.value())
@@ -284,6 +288,7 @@ class ArchiveActionsMixin:
             set_bool(self.level_info, "commandsEnabled", self.commands_check.isChecked())
             set_int(self.level_info, "daylightCycle", 1 if self.daylight_check.isChecked() else 0)
             self.write_level_dat_live(refresh_tree=refresh_tree, refresh_editor=False)
+            self._level_pending = False
             return True
         except ValueError:
             self.status.showMessage("种子必须是整数，当前修改未应用")
@@ -309,13 +314,16 @@ class ArchiveActionsMixin:
                 self.populate_level_editor()
         finally:
             self.level_info_syncing = False
-        self.status.showMessage("存档信息已同步到临时副本")
+        self.status.showMessage("存档信息" + self.write_result())
 
     def restore_level_defaults(self) -> None:
         if not self.level_info or self.level_info_default_bytes is None:
             return
         try:
+            from core.world_changes import changed
             self.level_info.path.write_bytes(self.level_info_default_bytes)
+            changed(self.level_info.path.parent)
+            self._level_pending = False
             self.load_level_dat_info()
             self.status.showMessage("存档信息已恢复到打开时的默认值")
         except Exception as exc:

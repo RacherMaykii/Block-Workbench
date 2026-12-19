@@ -45,7 +45,7 @@ class BiomePanel:
         opacity_row = QHBoxLayout()
         opacity_row.addWidget(self.host.biome_opacity_slider, 1)
         opacity_row.addWidget(self.host.biome_opacity_label)
-        display_layout.addRow("透明度", opacity_row)
+        display_layout.addRow("不透明度", opacity_row)
         self.host.biome_filter_combo = QComboBox()
         self.host.biome_filter_combo.addItem("全部显示", None)
         self.host.biome_filter_combo.currentIndexChanged.connect(self.host.on_biome_filter_changed)
@@ -116,9 +116,7 @@ class BiomePanel:
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(10)
 
-        layout.addWidget(
-            self.host._section_note("生物群系修改是独立工具。左侧负责加载、草稿和应用写入；画笔和视图控件在右侧画布顶部。")
-        )
+
         self.host.load_biome_button = self.host._action_button("加载生物群系", self.host.load_biome_preview, primary=True)
         layout.addWidget(self.host.load_biome_button)
         self.host.biome_load_background_checkbox = QCheckBox("同时加载区块地图作为背景")
@@ -130,7 +128,7 @@ class BiomePanel:
         form_layout = QFormLayout(form)
         form_layout.setContentsMargins(10, 10, 10, 10)
         self.host.biome_precision_combo = QComboBox()
-        self.host.biome_precision_combo.addItem("1x1 方块/像素（编辑模式）", 1)
+        self.host.biome_precision_combo.addItem("1×1 方块/像素", 1)
         form_layout.addRow("精度", self.host.biome_precision_combo)
         layout.addWidget(form)
 
@@ -158,7 +156,7 @@ class BiomePanel:
         bar_layout.setSpacing(2)
         title = QLabel("生物群系修改")
         title.setObjectName("panelTitle")
-        hint = QLabel("左键编辑，右键拖动画布，滚轮缩放；加载和应用在左侧栏，画笔和视图控件在右侧栏。")
+        hint = QLabel("左键编辑，右键平移，滚轮缩放")
         hint.setObjectName("mutedText")
         bar_layout.addWidget(title)
         bar_layout.addWidget(hint)

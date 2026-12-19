@@ -74,3 +74,21 @@ class SaveAsTests(unittest.TestCase):
         self.assertEqual(saved, self.parent / "LanGame-test_2")
         self.assertEqual(self.world.info.world_path, self.original)
         self.assertEqual(self.world.info.original_path, self.original)
+
+    def test_failed_switch_preserves_open_work_and_session_metadata(self):
+        self.world._write_session()
+        before = session.SESSION_FILE.read_bytes()
+        old = self.world.info
+        with patch.object(self.world, "_database_lock_status", return_value=(False, "")), \
+             patch("shutil.copytree", side_effect=OSError("disk full")), self.assertRaises(OSError):
+            self.world.open_world_copy(self.original)
+        self.assertIs(self.world.info, old)
+        self.assertEqual(session.SESSION_FILE.read_bytes(), before)
+        self.assertEqual((self.work / "level.dat").read_bytes(), b"edited")
+        self.assertEqual((self.original / "level.dat").read_bytes(), b"original")
+
+    def test_never_open_active_copy_as_next_session(self):
+        for method in (self.world.open_world_copy, self.world.open_world_direct):
+            with self.assertRaises(ValueError):
+                method(self.work)
+            self.assertEqual((self.work / "level.dat").read_bytes(), b"edited")

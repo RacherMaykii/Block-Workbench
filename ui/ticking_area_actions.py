@@ -29,6 +29,7 @@ class TickingAreaActionsMixin:
         self.ticking_area_table.setProperty("original_keys", original_keys)
         self.populate_record_table(self.ticking_area_table, records)
         row = len(records) - 1
+        self._area_pending.add(row)
         self.ticking_area_table.selectRow(row)
         self.show_selected_category_record("ticking_area")
         self.status.showMessage("已添加常加载区域草稿，编辑后点击保存写入当前存档")
@@ -50,8 +51,13 @@ class TickingAreaActionsMixin:
             value = self._serialize_named_tag(record.nbt) if record.nbt is not None else record.value
             self.session.close_for_raw_access()
             put_record(self.session.info.world_path, record.key, value, old_key)
-            self.scan_category_records("ticking_area", show_progress=False)
-            self.status.showMessage("常加载区域已保存，保存回原存档后生效")
+            self._area_pending.discard(row)
+            if self._area_pending:
+                original_keys[row] = record.key
+                table.setProperty("original_keys", original_keys)
+            else:
+                self.scan_category_records("ticking_area", show_progress=False)
+            self.status.showMessage("常加载区域" + self.write_result())
         except Exception as exc:
             QMessageBox.critical(self, "保存失败", str(exc))
 
@@ -89,11 +95,13 @@ class TickingAreaActionsMixin:
         table.setProperty("records", records)
         self.populate_record_table(table, records)
         table.selectRow(row)
-        self.status.showMessage("常加载区域 Key 已修改，点击保存后写入当前存档")
+        self._area_pending.add(row)
+        self.status.showMessage("常加载区域 Key 已修改，点击保存后写入" + self.write_target())
 
     def on_ticking_area_tree_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
         if apply_tree_item_edit(self.ticking_area_tree, item, column):
-            self.status.showMessage("常加载区域字段已修改，点击保存后写入当前存档")
+            self._area_pending.add(self.ticking_area_table.currentRow())
+            self.status.showMessage("常加载区域字段已修改，点击保存后写入" + self.write_target())
 
     def _default_ticking_area_tag(self, name: str) -> NamedTag:
         return NamedTag(

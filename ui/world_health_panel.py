@@ -10,7 +10,7 @@ class WorldHealthPanel:
         self.host = host
 
     def build(self) -> QWidget:
-        page, layout, header = self.host._tool_page("存档体检", "统计当前临时存档 LevelDB 的关键记录数量。")
+        page, layout, header = self.host._tool_page("存档体检", "统计当前存档 LevelDB 的关键记录数量。")
         self.host.health_scan_button = self.host._action_button("开始体检", self.host.run_storage_health, primary=True)
         header.addWidget(self.host.health_scan_button)
         self.host.health_report_text = QTextEdit()

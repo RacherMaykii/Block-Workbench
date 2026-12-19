@@ -10,7 +10,14 @@ Craft Your Bedrock World - 重塑你的基岩世界
 
 Block Workbench（方块工坊）是一个面向 Minecraft Bedrock Edition 的存档编辑与世界工具箱。它目前处于 0.2.0 开发预览阶段，重点提供区块操作、地图画、生物群系编辑、玩家数据、level.dat、计分板、常加载区域和诊断工具。
 
-**0.2.0:** The plugin center now manages optional workspaces, settings, shortcuts, diagnostics and version switching. See [release notes](CHANGELOG.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+## 近期更新
+
+- **新建世界**：支持无限世界和自定义超平坦，可设置种子、出生点和游戏规则。超平坦支持编辑地层、选择生物群系和保存个人预设。
+- **最近打开**：按名称或路径搜索存档，双击即可打开。存档移动后可以重新关联，移除历史记录不会删除存档。
+- **地图工作区**：支持坐标定位、侧栏折叠和专注模式。新世界尚未生成区块时，可直接在空白网格上定位并粘贴区块包。
+- **存档保护**：切换世界前提示未保存的修改，打开失败时保留原会话。新建和另存为都会在所选目录下创建独立子文件夹，重名时自动编号。
+
+详见 [使用帮助](docs/HELP.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
 > 重要提示：编辑存档有风险。请先使用测试世界验证功能，处理重要存档前务必自行备份，并在 Minecraft 完全关闭后再打开世界。
 
@@ -164,7 +171,7 @@ LevelDB 支持是平台相关的。`requirements.txt` 不再固定某个 Windows
 - `chunk_library/`
 - `%LOCALAPPDATA%/BlockWorkbench/` (plugin code, preferences, plugin data and installed textures in `resource_packs/`)
 
-这些目录不应提交到仓库。删除 `app_workspace` 可以清空缓存、日志、设置、临时会话和诊断输出；不会删除真实 Minecraft 存档，也不会删除 `chunk_library`。
+这些目录不应提交到仓库。删除 `app_workspace` 会清空临时会话、个人地形预设、设置、缓存、日志和诊断输出。请先保存待处理的修改，并备份需要保留的预设（`app_workspace/world_presets/`）。区块库 `chunk_library` 不受影响。
 
 ## Testing / 测试建议
 

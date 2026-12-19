@@ -205,7 +205,8 @@ class PlayerDialog(QDialog):
     def on_tree_item_changed(self, item, column: int) -> None:
         tree = self.sender()
         if isinstance(tree, QTreeWidget):
-            apply_tree_item_edit(tree, item, column)
+            if apply_tree_item_edit(tree, item, column):
+                self._dirty = True
 
     def open_inventory_item(self, row: QListWidgetItem) -> None:
         data = row.data(Qt.ItemDataRole.UserRole)
@@ -245,6 +246,7 @@ class PlayerDialog(QDialog):
         locator_changed = item_locator_enabled(item.raw) != dialog.locator_map
         if locator_changed:
             set_item_locator(item.raw, dialog.locator_map)
+            self._dirty = True
         self.notify_map_art_replaced(key, dialog.replacement_image)
         if locator_changed:
             self.populate_all()
@@ -275,6 +277,7 @@ class PlayerDialog(QDialog):
         if chosen != delete_action:
             return
         clear_inventory_item(item)
+        self._dirty = True
         self.populate_inventory()
         self.item_tree.clear()
 
@@ -286,13 +289,28 @@ class PlayerDialog(QDialog):
         if chosen == map_action:
             self.add_map_art_item()
 
+    _dirty = False
+    written = False
+
+    def reject(self):
+        if self._dirty:
+            choice = QMessageBox.StandardButton
+            if QMessageBox.question(self, "玩家修改未保存", "放弃尚未保存的玩家修改？",
+                                    choice.Yes | choice.No, choice.No) != choice.Yes:
+                return
+        super().reject()
+
     def add_map_art_item(self) -> None:
+        if self._dirty:
+            QMessageBox.information(self, "玩家修改未保存", "请先保存玩家修改，再添加地图画。")
+            return
         dialog = AddMapArtDialog(self)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.colors is None:
             return
         try:
             map_id, _ = create_map_art(self.world_path, dialog.colors)
             self.player = add_filled_map_to_player(self.world_path, self.player.key, map_id)
+            self.written = True
             self.populate_all()
             QMessageBox.information(self, "添加完成", "地图画已创建，并已加入目标玩家物品栏。")
         except Exception as exc:
@@ -314,6 +332,7 @@ class PlayerDialog(QDialog):
     def restore_defaults(self) -> None:
         try:
             self.player = restore_player_from_raw(self.player)
+            self._dirty = True
             self.populate_all()
         except Exception as exc:
             QMessageBox.critical(self, "恢复失败", str(exc))
@@ -321,6 +340,9 @@ class PlayerDialog(QDialog):
     def save_player_changes(self) -> None:
         try:
             save_player(self.world_path, self.player)
-            QMessageBox.information(self, "保存完成", "玩家记录已写入临时存档。")
+            self.written = True
+            self._dirty = False
+            result = getattr(self.parent(), "write_result", lambda: "已保存")
+            QMessageBox.information(self, "保存完成", "玩家记录" + result())
         except Exception as exc:
             QMessageBox.critical(self, "保存失败", str(exc))

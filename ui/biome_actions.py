@@ -21,7 +21,7 @@ class BiomeActionsMixin:
         if hasattr(self, "chunk_clip_button"):
             self.chunk_clip_button.setChecked(False)
         if hasattr(self, "chunk_more_button"):
-            self.chunk_more_button.setChecked(True)
+            self.chunk_more_button.setChecked(False)
         if hasattr(self, "right_stack"):
             self.right_stack.setVisible(True)
             self.right_stack.setCurrentIndex(1)
@@ -170,6 +170,7 @@ class BiomeActionsMixin:
         except Exception as exc:
             QMessageBox.critical(self, "准备失败", str(exc))
             return
+        self._failed_views.discard("biome")
         self.biome_result = None
         self.biome_view.reset()
         self.set_loading(True, "正在加载生物群系")
@@ -203,6 +204,7 @@ class BiomeActionsMixin:
         self.biome_result = result
         self.biome_draft_revision = 0
         self.biome_draft_dirty = bool(getattr(result, "draft_loaded", False))
+        self._biome_pending = self.biome_draft_dirty
         self.biome_draft_save_pending = None
         if hasattr(self, "chunk_center_stack"):
             self.chunk_center_stack.setCurrentIndex(1)
@@ -242,6 +244,7 @@ class BiomeActionsMixin:
         QTimer.singleShot(0, self.update_actions)
 
     def on_biome_failed(self, message: str) -> None:
+        self._failed_views.add("biome")
         self.set_loading(False)
         QMessageBox.critical(self, "生物群系加载失败", message)
         self.update_actions()
@@ -255,6 +258,7 @@ class BiomeActionsMixin:
 
     def on_biome_draft_changed(self) -> None:
         self.biome_draft_dirty = True
+        self._biome_pending = True
         self.biome_draft_revision += 1
         if hasattr(self, "biome_filter_refresh_timer"):
             self.biome_filter_refresh_timer.start()
@@ -314,6 +318,7 @@ class BiomeActionsMixin:
         current_namespace = getattr(self.biome_result, "namespace", None) if self.biome_result else None
         if namespace == current_namespace and revision == self.biome_draft_revision:
             self.biome_draft_dirty = False
+            self._biome_pending = bool(count)
         if not quiet:
             self.status.showMessage(f"已保存生物群系草稿：{count} 个像素")
         self.update_actions()
@@ -333,12 +338,21 @@ class BiomeActionsMixin:
         if pending and self.biome_result:
             QTimer.singleShot(0, lambda: self._start_biome_draft_save(quiet=pending[0]))
 
+    def _draft_write_active(self):
+        if self._thread_is_running(self.biome_draft_save_thread) or self.biome_draft_save_pending:
+            self.status.showMessage("正在保存生物群系草稿，请稍后再试。", 4000)
+            return True
+        return False
+
     def reset_biome_edits(self) -> None:
+        if self._draft_write_active():
+            return
         if not self.biome_result:
             return
         result = QMessageBox.question(self, "重置生物群系草稿", "确定重置回加载存档时的生物群系状态吗？")
         if result != QMessageBox.StandardButton.Yes:
             return
+        self.biome_autosave_timer.stop()
         dialog = self._show_modal_progress("重置生物群系草稿", "正在重置生物群系草稿...")
         dialog.setRange(0, 100)
         try:
@@ -349,23 +363,28 @@ class BiomeActionsMixin:
                     self.status.showMessage(message),
                 )
             )
+            self.biome_autosave_timer.stop()
             biome_editor.clear_biome_draft(self.biome_result.namespace, self.biome_result.dimension, self.biome_result.step)
             self.biome_draft_dirty = False
+            self._biome_pending = False
             self.status.showMessage("生物群系草稿已重置")
         finally:
             dialog.close()
         self.update_actions()
 
     def apply_biome_changes(self) -> None:
+        if self._draft_write_active():
+            return
         if not self.session or not self.session.info or not self.biome_result:
             QMessageBox.warning(self, "无法应用", "请先打开存档并加载生物群系。")
             return
         if not self.biome_view.has_changes():
             self.status.showMessage("没有需要应用的生物群系更改")
             return
-        result = QMessageBox.question(self, "应用生物群系更改", "确定把当前生物群系草稿写入临时存档吗？全局保存后才会写回原存档。")
+        result = QMessageBox.question(self, "应用生物群系更改", "确定应用生物群系草稿？" + self.write_notice())
         if result != QMessageBox.StandardButton.Yes:
             return
+        self.biome_autosave_timer.stop()
         self.biome_operation_dialog = self._show_modal_progress("应用生物群系更改", "正在写入生物群系...")
         self.biome_apply_thread = QThread(self)
         self.biome_apply_worker = BiomeApplyWorker(self.session, self.dimension, self.biome_result)
@@ -394,6 +413,7 @@ class BiomeActionsMixin:
             self.biome_operation_dialog.close()
             self.biome_operation_dialog = None
         self.biome_draft_dirty = False
+        self._biome_pending = bool(skipped and self.biome_view.has_changes())
         changed_chunks = set(changed or [])
         invalidate_position_tiles(self.map_cache_namespace, self.dimension, changed_chunks)
         self.status.showMessage(f"生物群系已应用：写入 {written} 个区块，跳过 {skipped} 个区块")
@@ -403,6 +423,8 @@ class BiomeActionsMixin:
         if self.biome_operation_dialog is not None:
             self.biome_operation_dialog.close()
             self.biome_operation_dialog = None
+        if self.biome_draft_dirty and self.settings.biome_auto_save_draft:
+            self.biome_autosave_timer.start()
         QMessageBox.critical(self, "应用失败", message)
         self.update_actions()
 

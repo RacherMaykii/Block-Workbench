@@ -36,7 +36,8 @@ class WorldToolsPanel:
             self.host.world_tool_buttons.append(button)
         self.host.world_tool_buttons[0].setChecked(True)
         layout.addSpacing(12)
-        layout.addWidget(self.host._section_note("这些工具只修改当前工作存档；需要点击总保存才会写回原存档。"))
+        self.host.world_write_hint = self.host._section_note("")
+        layout.addWidget(self.host.world_write_hint)
         layout.addStretch(1)
         return page
 

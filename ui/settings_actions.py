@@ -308,6 +308,7 @@ class SettingsActionsMixin:
             return
         rows = [
             ("打开存档", self._dialog_directory("open_world_dir")),
+            ("新建存档", self._dialog_directory("new_world_dir")),
             ("另存为", self._dialog_directory("save_as_dir")),
             ("导入地图画图像", self._dialog_directory("map_art_import_dir")),
             ("导入地图画包", self._dialog_directory("map_art_package_import_dir")),

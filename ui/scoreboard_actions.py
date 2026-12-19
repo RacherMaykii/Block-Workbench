@@ -36,18 +36,26 @@ class ScoreboardActionsMixin:
             QMessageBox.warning(self, "无法读取", "请先打开一个存档。")
             return
 
+        if self._score_pending and not self.confirm_reload("计分板"):
+            return
+
         def operation() -> None:
+            from ui.host_tasks import run_io
             self.session.close_for_raw_access()
-            key = DEFAULT_SCOREBOARD_KEY
-            self.scoreboard_data = load_scoreboard(self.session.info.world_path, key)
+            path = self.session.info.world_path
+            self.scoreboard_data = run_io(self, "正在读取计分板", lambda: load_scoreboard(path, DEFAULT_SCOREBOARD_KEY))
+            self._score_pending = False
             self.scoreboard_original_key = self.scoreboard_data.key
             self.populate_scoreboard_tables()
             self.status.showMessage("计分板已读取")
 
         try:
-            self._run_world_tool_with_progress("读取计分板", "正在读取计分板记录...", operation)
+            operation()
+            self._failed_views.difference_update(("subjects", "rules"))
         except Exception as exc:
+            self._failed_views.update(("subjects", "rules"))
             QMessageBox.critical(self, "读取计分板失败", str(exc))
+        self.sync_status()
 
     def populate_scoreboard_tables(self) -> None:
         self.scoreboard_syncing = True
@@ -205,6 +213,7 @@ class ScoreboardActionsMixin:
         if QMessageBox.question(self, "断开规则链接", f"确定从当前规则中断开选中的 {len(indexes)} 条主体链接吗？主体仍会保留在 Entries 中。") != QMessageBox.StandardButton.Yes:
             return
         remove_objective_score_indexes(objective, indexes)
+        self._score_pending = True
         self.populate_scoreboard_tables()
         self.status.showMessage(f"已从当前规则断开 {len(indexes)} 条主体链接，点击保存后写入存档")
 
@@ -223,6 +232,7 @@ class ScoreboardActionsMixin:
         if QMessageBox.question(self, "删除关联主体", message) != QMessageBox.StandardButton.Yes:
             return
         removed_subjects, removed_scores = remove_subjects_and_scores_by_ids(self.scoreboard_data.root, ids)
+        self._score_pending = True
         self.populate_scoreboard_tables()
         self.status.showMessage(f"已删除 {removed_subjects} 个主体并清理 {removed_scores} 条规则链接，点击保存后写入存档")
 
@@ -235,6 +245,7 @@ class ScoreboardActionsMixin:
         try:
             entry = entries_list(self.scoreboard_data.root)[int(meta["index"])]
             set_compound_value(entry, str(meta["field"]), item.text())
+            self._score_pending = True
             self.populate_scoreboard_tables()
         except Exception as exc:
             self.status.showMessage(f"计分板主体修改未应用：{exc}")
@@ -255,6 +266,7 @@ class ScoreboardActionsMixin:
             else:
                 items = criteria_list(self.scoreboard_data.root)
             set_compound_value(items[int(meta["index"])], str(meta["field"]), item.text())
+            self._score_pending = True
             self.populate_scoreboard_tables()
         except Exception as exc:
             self.status.showMessage(f"计分板规则修改未应用：{exc}")
@@ -297,6 +309,7 @@ class ScoreboardActionsMixin:
             return
         try:
             add_subject(self.scoreboard_data.root, kind, value)
+            self._score_pending = True
             self.populate_scoreboard_tables()
         except Exception as exc:
             QMessageBox.warning(self, "添加失败", str(exc))
@@ -310,6 +323,7 @@ class ScoreboardActionsMixin:
         if QMessageBox.question(self, "删除主体", f"确定删除选中的 {len(rows)} 个计分板主体吗？这会同时清理所有规则中引用它们的分数记录。") != QMessageBox.StandardButton.Yes:
             return
         removed_subjects, removed_scores = remove_subject_indexes_and_scores(self.scoreboard_data.root, rows)
+        self._score_pending = True
         self.populate_scoreboard_tables()
         self.status.showMessage(f"已删除 {removed_subjects} 个主体并清理 {removed_scores} 条规则链接，点击保存后写入存档")
 
@@ -351,6 +365,7 @@ class ScoreboardActionsMixin:
         if QMessageBox.question(self, f"清空{label}", f"确定清空全部{label}吗？") != QMessageBox.StandardButton.Yes:
             return
         removed = clear_entries_by_kind(self.scoreboard_data.root, players, non_players)
+        self._score_pending = True
         self.populate_scoreboard_tables()
         self.status.showMessage(f"已移除 {removed} 个{label}，点击保存后写入存档")
 
@@ -417,6 +432,7 @@ class ScoreboardActionsMixin:
         else:
             item["DisplayName"] = StringTag(display_name or name)
             item["CriteriaName"] = StringTag(extra or "dummy")
+        self._score_pending = True
         self.populate_scoreboard_tables()
 
     def delete_scoreboard_rules(self) -> None:
@@ -436,6 +452,7 @@ class ScoreboardActionsMixin:
         remove_list_indexes(objectives_list(self.scoreboard_data.root), selected.get("Objectives", []))
         remove_list_indexes(criteria_list(self.scoreboard_data.root), selected.get("Criteria", []))
         remove_list_indexes(display_objectives_list(self.scoreboard_data.root), selected.get("DisplayObjectives", []))
+        self._score_pending = True
         self.populate_scoreboard_tables()
 
     def clear_selected_rule_subjects(self, players: bool, non_players: bool) -> None:
@@ -452,6 +469,7 @@ class ScoreboardActionsMixin:
             try:
                 objective = objectives_list(self.scoreboard_data.root)[int(index_item.text())]
                 removed = clear_objective_scores_by_kind(self.scoreboard_data.root, objective, players, non_players)
+                self._score_pending = True
                 self.populate_scoreboard_tables()
                 self.status.showMessage(f"已清空当前规则下 {removed} 条分数记录，点击保存后写入存档")
             except Exception as exc:
@@ -463,20 +481,22 @@ class ScoreboardActionsMixin:
             QMessageBox.information(self, "无法清空", "当前规则没有可识别的 ScoreboardId。")
             return
         removed = clear_entries_for_scoreboard_id(self.scoreboard_data.root, scoreboard_id, players, non_players)
+        self._score_pending = True
         self.populate_scoreboard_tables()
         self.status.showMessage(f"已移除当前规则下 {removed} 个主体，点击保存后写入存档")
 
     def save_scoreboard_tool(self) -> None:
         if not self.session or not self.session.info or not self.scoreboard_data:
             return
-        if QMessageBox.question(self, "保存计分板", "确定将当前计分板修改写入当前存档吗？") != QMessageBox.StandardButton.Yes:
+        if QMessageBox.question(self, "保存计分板", "确定保存计分板？" + self.write_notice()) != QMessageBox.StandardButton.Yes:
             return
         try:
             self.session.close_for_raw_access()
             key = self.scoreboard_data.key or DEFAULT_SCOREBOARD_KEY
             save_scoreboard(self.session.info.world_path, self.scoreboard_data, key, self.scoreboard_original_key)
             self.scoreboard_original_key = key
-            self.status.showMessage("计分板已保存，保存回原存档后生效")
+            self._score_pending = False
+            self.status.showMessage("计分板" + self.write_result())
         except Exception as exc:
             QMessageBox.critical(self, "保存计分板失败", str(exc))
 

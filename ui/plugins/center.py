@@ -98,13 +98,20 @@ class PluginCenter(QFrame):
         self.form = None
         self.side_buttons = []
         self.launchers = []
-        for index, name in enumerate(("我的插件", "插件管理", "插件设置")):
+        for index, name in enumerate(("我的插件", "插件管理", "开发者工具")):
             item = QPushButton(name)
             item.setObjectName("subModuleButton")
             item.setCheckable(True)
             item.clicked.connect(lambda checked=False, i=index: self.show_section(i))
             side.layout().addWidget(item)
             self.side_buttons.append(item)
+        self.options = []
+        for key, title in (("shortcuts", "显示区块插件快捷操作"), ("pins", "显示固定导航按钮")):
+            option = QCheckBox(title)
+            option.setChecked(self.prefs.get("@ui").get(key, True))
+            option.clicked.connect(lambda on, k=key: runtime.change("@ui", **{k: on}))
+            self.options.append(option)
+            side.layout().addWidget(option)
         side.layout().addStretch()
         self.summary = label("")
         side.layout().addWidget(self.summary)
@@ -158,20 +165,22 @@ class PluginCenter(QFrame):
         options = QWidget()
         settings = QVBoxLayout(options)
         settings.setContentsMargins(18, 18, 18, 18)
-        settings.addWidget(label("全局显示", "panelTitle"))
-        for key, text in (("shortcuts", "显示区块插件快捷操作"), ("pins", "显示已固定的导航按钮")):
-            option = QCheckBox(text)
-            option.setChecked(self.prefs.get("@ui").get(key, True))
-            option.clicked.connect(lambda on, k=key: runtime.change("@ui", **{k: on}))
-            settings.addWidget(option)
-        settings.addWidget(label("独立设置", "panelTitle"))
-        self.options_list = QListWidget()
-        self.options_list.setObjectName("pluginList")
-        self.options_list.itemClicked.connect(lambda it: self.manage(it.data(Qt.ItemDataRole.UserRole), 1))
-        settings.addWidget(self.options_list)
+        settings.addWidget(label("插件开发与诊断", "panelTitle"))
+        settings.addWidget(label(str(runtime.manager.data_root)))
+        settings.addWidget(button("打开插件数据根目录", lambda: QDesktopServices.openUrl(
+            QUrl.fromLocalFile(str(runtime.manager.data_root)))))
+        settings.addWidget(button("重新扫描已安装插件", self.rescan))
+        self.dev_report = label("")
+        settings.addWidget(self.dev_report)
+        settings.addStretch()
         settings.addWidget(label("插件为本地可执行的 Python 代码。请仅安装来自可信来源的插件。"))
         self.stack.addWidget(options)
+        self.side_buttons[2].setVisible(getattr(getattr(runtime.host, "settings", None), "developer_tools", False))
         self.show_section(0)
+
+    def rescan(self):
+        if self.can_leave() and not self.runtime.tasks_running():
+            self.runtime.refresh()
 
     def change_mode(self, index):
         self.runtime.change("@ui", list=bool(index))
@@ -181,8 +190,11 @@ class PluginCenter(QFrame):
         self.heading.setText(self.side_buttons[index].text())
         for n, item in enumerate(self.side_buttons):
             item.setChecked(n == index)
-        self.mode.setVisible(index == 0)
-        self.search.setVisible(index != 2)
+        self.mode.setVisible(index == 0 and bool(self.plugins))
+        self.search.setVisible(index != 2 and bool(self.plugins))
+        self.list.setVisible(bool(self.plugins))
+        for item in self.options:
+            item.setVisible(bool(self.plugins))
 
     def open_cache(self):
         host = self.runtime.host
@@ -230,18 +242,17 @@ class PluginCenter(QFrame):
         self.plugins = {p["id"]: p for p in installed}
         self.list.blockSignals(True)
         self.list.clear()
-        self.options_list.clear()
+
         if self.current not in self.plugins:
             self.current = next(iter(self.plugins), None)
         for p in installed:
             pid = p["id"]
-            for view in (self.list, self.options_list):
-                item = QListWidgetItem(icon_for(p), p["name"])
-                item.setToolTip(p["name"] + " · " + self.status(pid))
-                item.setData(Qt.ItemDataRole.UserRole, pid)
-                view.addItem(item)
-                if not self.prefs.enabled(pid):
-                    item.setForeground(Qt.GlobalColor.gray)
+            item = QListWidgetItem(icon_for(p), p["name"])
+            item.setToolTip(p["name"] + " · " + self.status(pid))
+            item.setData(Qt.ItemDataRole.UserRole, pid)
+            self.list.addItem(item)
+            if not self.prefs.enabled(pid):
+                item.setForeground(Qt.GlobalColor.gray)
             if pid == self.current:
                 self.list.setCurrentRow(self.list.count()-1)
         self.list.blockSignals(False)
@@ -250,6 +261,9 @@ class PluginCenter(QFrame):
         if self.prefs.safe_mode:
             msg = "安全启动：所有插件已禁用。" + self.prefs.error
         self.summary.setText(msg)
+        self.dev_report.setText("\n".join(f"{pid}  ·  {p['version']}  ·  {self.status(pid)}"
+                                          for pid, p in self.plugins.items()) or "暂无插件")
+        self.show_section(self.stack.currentIndex())
         self.render_details()
         self.filter()
 
@@ -273,7 +287,9 @@ class PluginCenter(QFrame):
             if matches and self.prefs.enabled(pid) and self.prefs.get(pid).get("visible", True):
                 self.cards.append(self.card(p))
         if not self.cards:
-            self.cards.append(label("没有匹配的插件。" if query else "暂无可用插件。可从本地安装插件，或在插件管理中启用。"))
+            self.cards.append(label("没有匹配的插件。" if query else
+                                    "暂无可用插件。可在插件管理中启用。" if self.plugins else
+                                    "尚未安装插件。可拖入 .bwplugin 文件，请仅安装可信来源的插件。"))
         self.reflow()
         self.runtime.update_availability()
 
@@ -319,7 +335,8 @@ class PluginCenter(QFrame):
         self.launchers.append((launch, p, None))
         actions.addWidget(launch)
         actions.addWidget(button("详情", lambda: self.manage(pid)))
-        actions.addWidget(button("设置", lambda: self.manage(pid, 1)))
+        if pid in self.runtime._failed:
+            actions.addWidget(button("重试", lambda: self.runtime.retry(p)))
         layout.addLayout(actions)
         card.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         card.customContextMenuRequested.connect(lambda pos: self.menu(p, card.mapToGlobal(pos)))

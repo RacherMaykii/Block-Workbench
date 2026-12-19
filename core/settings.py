@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .constants import APP_DIR, RENDER_STEP, SETTINGS_FILE, ensure_app_dirs
@@ -19,6 +19,7 @@ LEVELDB_BACKEND_MODES = {"builtin", "external"}
 LEVELDB_EXTERNAL_BACKEND_TYPES = {"auto", "leveldb", "plyvel"}
 DIALOG_DIRECTORY_FIELDS = (
     "open_world_dir",
+    "new_world_dir",
     "save_as_dir",
     "map_art_import_dir",
     "map_art_package_import_dir",
@@ -77,6 +78,7 @@ class AppSettings:
     biome_render_step: int = RENDER_STEP
     biome_auto_save_draft: bool = True
     open_world_dir: str = ""
+    new_world_dir: str = ""
     save_as_dir: str = ""
     map_art_import_dir: str = ""
     map_art_package_import_dir: str = ""
@@ -93,6 +95,10 @@ class AppSettings:
     launch_count: int = 0
     star_prompt_shown: bool = False
     resource_pack_reminders: bool = True
+    recent_worlds: list[str] = field(default_factory=list)
+    sidebar_widths: list[int] = field(default_factory=lambda: [250, 270])
+    sidebar_hidden: list[bool] = field(default_factory=lambda: [False, False])
+    developer_tools: bool = False
 
 
 def load_settings() -> AppSettings:
@@ -139,7 +145,18 @@ def load_settings() -> AppSettings:
         external_leveldb_backend_type = str(data.get("external_leveldb_backend_type", "auto"))
         if external_leveldb_backend_type not in LEVELDB_EXTERNAL_BACKEND_TYPES:
             external_leveldb_backend_type = "auto"
+        def pair(key, kind, default):
+            value = data.get(key)
+            if isinstance(value, list) and len(value) == 2 and all(type(v) is kind for v in value):
+                return value
+            return default
+
+        recent = data.get("recent_worlds")
         return AppSettings(
+            recent_worlds=[v for v in recent if isinstance(v, str) and v][:8] if isinstance(recent, list) else [],
+            sidebar_widths=pair("sidebar_widths", int, [250, 270]),
+            sidebar_hidden=pair("sidebar_hidden", bool, [False, False]),
+            developer_tools=data.get("developer_tools") is True,
             render_step=render_step,
             auto_cache_cleanup=auto_cache_cleanup,
             cache_limit_mb=cache_limit_mb,
@@ -159,6 +176,7 @@ def load_settings() -> AppSettings:
             biome_render_step=biome_render_step,
             biome_auto_save_draft=bool(data.get("biome_auto_save_draft", True)),
             open_world_dir=str(data.get("open_world_dir", "")),
+            new_world_dir=str(data.get("new_world_dir", "")),
             save_as_dir=str(data.get("save_as_dir", "")),
             map_art_import_dir=str(data.get("map_art_import_dir", "")),
             map_art_package_import_dir=str(data.get("map_art_package_import_dir", "")),
@@ -185,6 +203,10 @@ def save_settings(settings: AppSettings) -> None:
     SETTINGS_FILE.write_text(
         json.dumps(
             {
+                "recent_worlds": settings.recent_worlds,
+                "sidebar_widths": settings.sidebar_widths,
+                "sidebar_hidden": settings.sidebar_hidden,
+                "developer_tools": settings.developer_tools,
                 "render_step": settings.render_step,
                 "auto_cache_cleanup": settings.auto_cache_cleanup,
                 "cache_limit_mb": settings.cache_limit_mb,
@@ -204,6 +226,7 @@ def save_settings(settings: AppSettings) -> None:
                 "biome_render_step": settings.biome_render_step,
                 "biome_auto_save_draft": settings.biome_auto_save_draft,
                 "open_world_dir": settings.open_world_dir,
+                "new_world_dir": settings.new_world_dir,
                 "save_as_dir": settings.save_as_dir,
                 "map_art_import_dir": settings.map_art_import_dir,
                 "map_art_package_import_dir": settings.map_art_package_import_dir,

@@ -34,6 +34,7 @@ class MapView(QGraphicsView):
         self.protected_chunks: set[tuple[int, int]] = set()
         self.chunk_pixels = CHUNK_PIXELS
         self.plugin_maps = []
+        self.empty_grid = False
         self.map_bounds: tuple[int, int, int, int] | None = None
         self.selected: set[tuple[int, int]] = set()
         self.selection_items: dict[tuple[int, int], QGraphicsRectItem] = {}
@@ -54,7 +55,26 @@ class MapView(QGraphicsView):
         self.paste_depth = 0
 
     def drawBackground(self, painter: QPainter, rect: QRectF) -> None:
+        if self.empty_grid:
+            painter.save()
+            painter.fillRect(rect, QColor("#f6faf9"))
+            step = self.chunk_pixels
+            while step * self.transform().m11() < 12 and step < 2**30:
+                step *= 4
+            for vertical in (True, False):
+                start, end = (rect.left(), rect.right()) if vertical else (rect.top(), rect.bottom())
+                for offset in range(math.floor(start / step) * step, math.ceil(end), step):
+                    color = "#12867c" if not offset else "#bfd6d3" if offset % (step * 8) == 0 else "#dfeae9"
+                    painter.setPen(QPen(QColor(color), 0))
+                    if vertical:
+                        painter.drawLine(offset, math.floor(rect.top()), offset, math.ceil(rect.bottom()))
+                    else:
+                        painter.drawLine(math.floor(rect.left()), offset, math.ceil(rect.right()), offset)
+            painter.restore()
+            return
         tile = 12
+        while tile * self.transform().m11() < 3 and tile < 2**30:
+            tile *= 4
         light = QColor(247, 250, 250)
         dark = QColor(235, 241, 242)
         left = math.floor(rect.left() / tile) * tile
@@ -89,13 +109,30 @@ class MapView(QGraphicsView):
         self.paste_anchor = None
         self.paste_preview = None
         self.map_bounds = None
+        self.empty_grid = False
         for overlay in tuple(self.plugin_maps):
             overlay.clear()
             overlay.events.emit("map_reset")
         self.selectionChanged.emit(0)
 
+    def set_empty_grid(self):
+        self.set_scene_bounds((-16, -12, 15, 11))
+        self.empty_grid = True
+        self.viewport().update()
+
+    def locate_chunk(self, cx, cz):
+        unit = self.chunk_pixels
+        # Navigation must not enlarge the bounds used for PNG exports.
+        area = QRectF((cx - 16) * unit, (cz - 12) * unit,
+                      (32 + self.paste_width) * unit, (24 + self.paste_depth) * unit)
+        self.scene().setSceneRect(self.scene().sceneRect().united(area))
+        self.centerOn((cx + 0.5) * unit, (cz + 0.5) * unit)
+        self.set_paste_anchor(cx, cz)
+        self._set_hover_chunk((cx, cz))
+
     def set_scene_bounds(self, bounds: tuple[int, int, int, int]) -> None:
         min_cx, min_cz, max_cx, max_cz = bounds
+        self.empty_grid = False
         self.map_bounds = bounds
         margin = 10 * self.chunk_pixels
         self.scene().setSceneRect(
@@ -250,6 +287,8 @@ class MapView(QGraphicsView):
         min_cx, min_cz, max_cx, max_cz = self.map_bounds
         width = (max_cx - min_cx + 1) * self.chunk_pixels
         height = (max_cz - min_cz + 1) * self.chunk_pixels
+        if width * height > 134217728:
+            raise ValueError("区块分布范围过大，请降低地图精度后再导出。")
         image = QImage(width, height, QImage.Format.Format_RGBA8888)
         if fill_transparent_with_grass:
             image.fill(grass_fill_color())

@@ -48,7 +48,13 @@ class DB:
             if callable(disable_auto_compactions):
                 disable_auto_compactions(options, 1)
             error = make_error_pointer()
-            path_bytes = os.fsencode(str(self.path))
+            # This build uses CreateFileA / FindFirstFileA, not UTF-8 Win32 paths.
+            if os.name == "nt":
+                path_bytes = str(self.path).encode("mbcs", errors="replace")
+                if path_bytes.decode("mbcs", errors="replace") != str(self.path):
+                    raise LevelDBOpenError("内置数据库无法表示该路径，请使用系统代码页支持的目录。")
+            else:
+                path_bytes = os.fsencode(self.path)
             db = lib.leveldb_open(options, path_bytes, ctypes.byref(error))
             raise_if_error(self._lib, error, error_type=LevelDBOpenError)
             if not db:

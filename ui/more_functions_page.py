@@ -50,13 +50,9 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
-        title = QLabel("更多功能")
+        title = QLabel("区块插件")
         title.setObjectName("panelTitle")
         layout.addWidget(title)
-        note = QLabel("区块工具")
-        note.setWordWrap(True)
-        note.setObjectName("mutedText")
-        layout.addWidget(note)
 
         self.feature_layout = QGridLayout()
         self.feature_layout.setSpacing(12)
@@ -78,14 +74,8 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             except ValueError as exc:
                 self.incompatible[plugin["id"]] = str(exc)
 
-        self.biome_button = self._feature_card(
-            "生物群系修改",
-            "读取和编辑当前存档的生物群系草稿。",
-            RESOURCES / "app_icons" / "map_s.png",
-            self._open_biome,
-        )
-        self.feature_layout.addWidget(self.biome_button, 0, 0)
-        for index, (plugin, action) in enumerate(self.contributions(installed, "chunk.more"), start=1):
+        entries = list(self.contributions(installed, "chunk.more"))
+        for index, (plugin, action) in enumerate(entries):
             icon = Path(plugin["path"]) / plugin["icon"] if plugin.get("icon") else RESOURCES / "app_icons/Jigsaw_Block_s.png"
             item = self._feature_card(
                 action["title"], plugin.get("description") or plugin["version"], icon,
@@ -93,6 +83,11 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             )
             self.feature_layout.addWidget(item, index // 2, index % 2)
             self.shortcuts.append((item, plugin, action))
+        more = getattr(self.host, "chunk_more_button", None)
+        if more is not None:
+            more.setVisible(bool(entries))
+            if not entries and self.host.chunk_center_stack.currentWidget() is self:
+                self.host.switch_to_chunk_clip()
         self._refresh_clip_actions(installed)
         if hasattr(self, "center"):
             self.register_extensions(installed)
@@ -172,11 +167,6 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             elif item.layout() is not None:
                 MoreFunctionsPage._clear_layout(item.layout())
 
-    def _open_biome(self):
-        if not self.host.session or not self.host.session.is_open:
-            QMessageBox.information(self, "请先打开存档", "生物群系修改需要一个已打开的存档。")
-            return
-        self.host.open_biome_editor()
 
     def _refresh_after_save(self, session_id, dimension, chunks):
         from core.cache_manager import invalidate_position_tiles
@@ -220,7 +210,7 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             return "选区必须是连续矩形，不能包含缺口。"
         return None
 
-    def _import(self, target=None):
+    def _import(self, target=None, *, filename=None):
         if not self.center.can_leave():
             return
         for content in self._contents.values():
@@ -234,12 +224,13 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             except Exception:
                 QMessageBox.warning(self, "无法确认插件状态", "插件未能报告任务状态，已取消导入。")
                 return
-        filename, _ = QFileDialog.getOpenFileName(
-            self,
-            "导入方块工坊插件",
-            self.host._dialog_directory("plugin_import_dir"),
-            "方块工坊插件 (*.bwplugin *.zip)",
-        )
+        if not filename:
+            filename, _ = QFileDialog.getOpenFileName(
+                self,
+                "导入方块工坊插件",
+                self.host._dialog_directory("plugin_import_dir"),
+                "方块工坊插件 (*.bwplugin *.zip)",
+            )
         if not filename:
             return
         try:

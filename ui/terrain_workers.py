@@ -224,7 +224,9 @@ class OpenWorldWorker(QObject):
                 "avg_subchunks_block_decoded_per_chunk: "
                 f"{int(counters.get('subchunks_block_indices_decoded', 0)) / decoded_chunks:.4f}"
             )
-            save_db_fingerprint(self.cache_namespace, self.db_fingerprint)
+            # A cancelled pass has not validated all tiles against this database.
+            if not self.cancelled:
+                save_db_fingerprint(self.cache_namespace, self.db_fingerprint)
             self.finished.emit(self.session, dimension, coords, bounds, self.cancelled)
         except Exception as exc:
             self.failed.emit(str(exc))

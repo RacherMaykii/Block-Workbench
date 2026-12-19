@@ -80,11 +80,14 @@ class ArchivePanel:
         self.host.open_button = self.host._action_button("打开存档", self.host.open_world, primary=True)
         self.host.save_button = self.host._action_button("保存回原存档", self.host.save_world)
         self.host.save_as_button = self.host._action_button("另存为", self.host.save_world_as)
+        self.host.new_world_button = self.host._action_button("新建存档", self.host.new_world)
+        self.host.new_world_button.setToolTip("新建空白存档  Ctrl+N")
         layout.addWidget(self.host.open_button)
-        layout.addWidget(self.host.save_button)
-        layout.addWidget(self.host.save_as_button)
+        layout.addWidget(self.host.new_world_button)
+        self.host.close_world_button = self.host._action_button("关闭存档", self.host.close_world)
+        layout.addWidget(self.host.close_world_button)
 
-        self.host.safe_operation_checkbox = QCheckBox("安全操作模式：先复制到临时存档")
+        self.host.safe_operation_checkbox = QCheckBox("安全模式：编辑临时副本")
         self.host.safe_operation_checkbox.setChecked(self.host.settings.safe_operation_mode)
         self.host.safe_operation_checkbox.toggled.connect(self.host.on_safe_operation_mode_toggled)
         layout.addWidget(self.host.safe_operation_checkbox)
@@ -120,7 +123,7 @@ class ArchivePanel:
         title_block.setSpacing(2)
         title = QLabel("存档信息")
         title.setObjectName("panelTitle")
-        hint = QLabel("打开存档后显示 level.dat 基本信息；调整项会写入临时副本")
+        hint = self.host.archive_hint = QLabel()
         hint.setObjectName("mutedText")
         title_block.addWidget(title)
         title_block.addWidget(hint)
@@ -143,10 +146,7 @@ class ArchivePanel:
         common_header = QHBoxLayout()
         common_title = QLabel("常用存档信息")
         common_title.setObjectName("panelTitle")
-        common_hint = QLabel("已翻译常见 level.dat 字段；右侧可快速调整常用项目")
-        common_hint.setObjectName("mutedText")
         common_header.addWidget(common_title)
-        common_header.addWidget(common_hint)
         common_header.addStretch(1)
         info_layout.addLayout(common_header)
 
@@ -246,8 +246,7 @@ class ArchivePanel:
         form.addRow("", self.host.cheats_check)
         form.addRow("", self.host.commands_check)
         form.addRow("", self.host.daylight_check)
-        form.addRow(self.host.restore_level_button)
-        form.addRow(self.host.apply_level_button)
+
 
         editor_scroll = QScrollArea()
         editor_scroll.setObjectName("sideScrollArea")
@@ -257,7 +256,11 @@ class ArchivePanel:
         editor_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         editor_scroll.setFixedWidth(320)
         editor_scroll.setWidget(editor)
-        body.addWidget(editor_scroll)
+        actions = QVBoxLayout()
+        actions.addWidget(editor_scroll, 1)
+        actions.addWidget(self.host.restore_level_button)
+        actions.addWidget(self.host.apply_level_button)
+        body.addLayout(actions)
         return page
 
     def _world_spinbox(self) -> QSpinBox:
