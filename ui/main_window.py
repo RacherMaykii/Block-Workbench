@@ -107,6 +107,7 @@ from ui.workers import (
 from ui.session_actions import SessionActions
 from ui.workspace import Workspace
 from ui.app_header import AppHeader
+from ui.mcp_bridge import LocalBridge
 from ui.host_tasks import run_io
 
 
@@ -221,6 +222,7 @@ class MainWindow(
 
         self.export_png_action = QAction("导出 PNG...", self)
         self.export_png_action.triggered.connect(self.export_png)
+        self.mcp_bridge = LocalBridge(self)
         self._build_shell()
         self._build_status_overlay()
         self._build_shortcuts()
@@ -1011,6 +1013,7 @@ class MainWindow(
         return True
 
     def reset_session_content_state(self, world_label: str = "") -> None:
+        self.mcp_bridge.reset_world()
         self.biome_autosave_timer.stop()
         self.biome_filter_refresh_timer.stop()
         self._area_pending.clear()
@@ -1598,6 +1601,7 @@ class MainWindow(
             return
         if self._width_timer.isActive():
             self.persist_workspace()
+        self.mcp_bridge.stop()
         self.workspace_timer.stop()
         self.biome_autosave_timer.stop()
         self.biome_filter_refresh_timer.stop()

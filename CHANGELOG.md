@@ -2,6 +2,11 @@
 
 Windows x64 development preview. This update ships the host, not individual plugins.
 
+## Optional MCP integration
+
+- Connect one local stdio client to inspect the current safe copy, selected chunks, map preview and block samples. The host grants read access per session and revokes it on disconnect or world change.
+- Plugins can publish paginated JSON snapshots. Clients cannot execute plugin callbacks or write to the world through MCP.
+
 ## Plugin center
 
 - Install, enable, disable and uninstall plugins independently. View descriptions, changelogs, settings and diagnostics in one place.

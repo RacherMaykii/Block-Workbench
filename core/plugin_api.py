@@ -196,7 +196,7 @@ class PluginHostAPI:
             "host_version": self.host_version,
             "services": [name for name in ("world", "chunks", "blocks", "selection", "players",
                          "map_art", "scoreboard", "biomes", "events", "map", "tasks", "ui",
-                         "settings", "storage", "data") if hasattr(self, name)],
+                         "settings", "storage", "data", "mcp") if hasattr(self, name)],
             "block_slice": {"supported": True, "max_size": list(plugin_block_samples.MAX_SLICE_SIZE),
                             "requires_safe_session_copy": True},
             "block_samples": {"supported": True, "max_positions": plugin_block_samples.LIMIT,

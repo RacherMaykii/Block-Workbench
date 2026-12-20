@@ -24,6 +24,7 @@ from core.constants import APP_VERSION, BIOME_CACHE, CHUNK_LIBRARY, ITEM_ICONS_R
 from core.resource_path import get_resource_path
 from core.settings import recommended_worker_count, worker_count_options
 from ui.markdown_view import MarkdownView
+from ui.mcp_panel import MCPPanel
 from ui.resource_pack_panel import ResourcePackPanel
 
 
@@ -68,6 +69,10 @@ class SettingsPanel:
         self.host.settings_resources_button.setCheckable(True)
         self.host.settings_sub_buttons.append(self.host.settings_resources_button)
         layout.addWidget(self.host.settings_resources_button)
+        self.host.settings_mcp_button = self.host._action_button("外部控制 (MCP)", lambda: self.host.switch_settings_page(7))
+        self.host.settings_mcp_button.setCheckable(True)
+        self.host.settings_sub_buttons.append(self.host.settings_mcp_button)
+        layout.addWidget(self.host.settings_mcp_button)
         layout.addSpacing(12)
         layout.addWidget(self.host._section_note("设置页面会按功能分组；缓存大小只在打开缓存管理时计算。"))
         layout.addStretch(1)
@@ -109,6 +114,8 @@ class SettingsPanel:
         self.host.settings_center_stack.addWidget(self.build_console_center_page())
         self.host.resource_pack_panel = ResourcePackPanel(self.host)
         self.host.settings_center_stack.addWidget(self.host.resource_pack_panel)
+        self.host.mcp_panel = MCPPanel(self.host)
+        self.host.settings_center_stack.addWidget(self.host._scrollable_panel(self.host.mcp_panel, "settingsScrollArea"))
         layout.addWidget(self.host.settings_center_stack, 1)
         return page
 

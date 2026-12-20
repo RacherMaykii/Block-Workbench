@@ -184,6 +184,20 @@ automatic reverse migration. Use settings schema previous_key for renamed prefer
 
 会话切换后重新读取会话标识，失效旧基线/需求绑定。隐藏页面应停止轮询，恢复时重新检查会话。插件不能从 CLI 伪造 GUI 确认。
 
+## Optional read-only MCP tools
+
+To run from source, install `python -m pip install -r requirements-mcp.txt` in the GUI environment. For a Windows distribution, build the GUI first, then run `python -m PyInstaller --distpath dist/BlockWorkbench/tools BlockWorkbenchMCP.spec` from the application source directory. Place the resulting `tools/BlockWorkbenchMCP.exe` next to the GUI under its installation directory. The MCP client launches the stdio process with the endpoint from Settings. Only the GUI accesses the current safe copy.
+
+A loaded workspace can publish read-only JSON snapshots on the GUI thread:
+
+```python
+if hasattr(api, "mcp"):
+    api.mcp.register("stations", "List station names")  # Once per workspace
+    api.mcp.publish("stations", [{"name": "Central"}])  # Refresh for the current safe world
+```
+
+With plugin access granted, clients can discover `plugin.<plugin_id>.stations` via `list_plugin_tools` and use `offset` and `limit` (default 64, maximum 128). Each plugin may register 16 tools, each snapshot up to 10,000 rows and 512 KiB of JSON. Publish only data intended for external use, never credentials or local paths. Republish after a world, dimension or revision change. Call `api.mcp.unregister("stations")` to withdraw a tool.
+
 ## World edits
 
 Use the host's validation and backup workflow for every change. A successful preview is not permission to write to the original world. Check the host's capabilities at runtime; the available operations depend on the world format and host version.

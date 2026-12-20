@@ -57,6 +57,8 @@ class SessionActions:
         return names
 
     def content_busy(self):
+        if getattr(getattr(self, "mcp_bridge", None), "job", None) is not None:
+            return True
         return self._io_busy or self.loading or any(self._thread_is_running(thread) for thread in (
             self.map_art_thread, self.map_art_cleanup_thread, self.portal_thread,
             self.biome_load_thread, self.biome_draft_save_thread, self.biome_apply_thread,
@@ -260,6 +262,7 @@ class SessionActions:
         self._saved_revision = revision(info.world_path)
         self._saved_once = True
         if export:
+            self.mcp_bridge.reset_world()
             self.remember_world(saved)
         self.set_loading(False)
         self.more_functions_page.broadcast("on_world_saved")

@@ -7,6 +7,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QFileDialog, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget, QStackedWidget
 
 from core.constants import RESOURCES
+from core.mcp_contract import PluginSnapshots
 from core.plugin_host import PluginManager, plugin_data_root
 from core.plugin_host.registry import inspect_archive
 from core.plugin_host.storage import PluginStorage
@@ -357,6 +358,8 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
                 wrapper = QWidget()
                 api = self._api(plugin, wrapper)
                 api.events = Events(api.log)
+                if hasattr(self.host, "mcp_bridge"):
+                    api.mcp = PluginSnapshots(plugin_id, self.host.mcp_bridge.tools.context)
                 api.tasks = PluginTasks(wrapper, api.log, api.ui.show_notification)
                 if hasattr(self.host.map_view, "plugin_maps"):
                     api.map = MapAPI(self.host.map_view, api.events, lambda: self.host.loading or self.host.rendering)
