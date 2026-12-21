@@ -291,6 +291,8 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             stale_page.deleteLater()
         api = self._apis.pop(plugin_id, None)
         if api:
+            if hasattr(api, "mcp"):
+                self.host.mcp_bridge.tools.drop_plugin(api.mcp)
             if hasattr(api, "map"):
                 api.map.dispose()
             if hasattr(api, "events"):
@@ -358,9 +360,9 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
                 wrapper = QWidget()
                 api = self._api(plugin, wrapper)
                 api.events = Events(api.log)
-                if hasattr(self.host, "mcp_bridge"):
-                    api.mcp = PluginSnapshots(plugin_id, self.host.mcp_bridge.tools.context)
                 api.tasks = PluginTasks(wrapper, api.log, api.ui.show_notification)
+                if hasattr(self.host, "mcp_bridge"):
+                    api.mcp = PluginSnapshots(plugin_id, self.host.mcp_bridge.tools.context, api.tasks)
                 if hasattr(self.host.map_view, "plugin_maps"):
                     api.map = MapAPI(self.host.map_view, api.events, lambda: self.host.loading or self.host.rendering)
                     api.selection.set = api.map.select

@@ -9,7 +9,7 @@ from functools import wraps
 from pathlib import Path
 from threading import RLock
 
-from . import diagnostics
+from . import diagnostics, mcp_journal
 from .world_changes import changed, exclusive_world
 from .world_save_paths import copy_new_world, require_world_directory
 from .constants import CURRENT_SESSION, DEFAULT_DIMENSION, SESSION_FILE, SESSION_WORLD, ensure_app_dirs, normalize_dimension
@@ -49,6 +49,7 @@ def _session_operation(method):
     @wraps(method)
     def guarded(self, *args, **kwargs):
         with self.lock, exclusive_world(SESSION_WORLD):
+            mcp_journal.require_clean(SESSION_WORLD)
             return method(self, *args, **kwargs)
     return guarded
 
@@ -94,13 +95,22 @@ class WorldSession:
             return False
         return bool(data.get("original_path") and data.get("safe_operation_mode", True))
 
-    @_session_operation
     def recover(self):
+        with self.lock, exclusive_world(SESSION_WORLD):
+            return self._recover_locked()
+
+    def _recover_locked(self):
         self.close()
         data = json.loads(SESSION_FILE.read_text(encoding="utf-8"))
         original = Path(data["original_path"])
         dimension = normalize_dimension(data.get("dimension", DEFAULT_DIMENSION))
-        self.info = SessionInfo(original, SESSION_WORLD, dimension, data.get("opened_at", time.time()), True)
+        info = SessionInfo(original, SESSION_WORLD, dimension, data.get("opened_at", time.time()), True)
+        if mcp_journal.pending(SESSION_WORLD).exists():
+            from .plugin_api import PluginHostAPI
+            if not data.get("safe_operation_mode", True) or original.resolve() == SESSION_WORLD.resolve():
+                raise RuntimeError("无法确认 MCP 临时存档身份。")
+            mcp_journal.recover(SESSION_WORLD, PluginHostAPI._session_id(info))
+        self.info = info
         self.info.original_manifest = data.get("original_manifest")
         return None, dimension
 
@@ -209,6 +219,7 @@ class WorldSession:
 
     def save_to_original(self) -> None:
         with self.lock:
+            mcp_journal.require_clean(SESSION_WORLD)
             if self.info and self.info.safe_operation_mode:
                 with exclusive_world(self.info.world_path):
                     self._save_locked()

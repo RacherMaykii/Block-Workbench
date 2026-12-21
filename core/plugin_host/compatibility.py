@@ -27,6 +27,9 @@ def library(name):
 
 
 def validate_manifest(p):
+    if "mcp" in p:
+        from core.mcp_schema import compatibility
+        compatibility(p["mcp"])
     host = p.get("host_version", {})
     if not isinstance(host, dict) or set(host) - {"min", "max_exclusive"}:
         raise ValueError("宿主版本范围无效。")

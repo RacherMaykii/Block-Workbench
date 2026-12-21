@@ -93,33 +93,37 @@ def scan_db_records(world_path: Path, category: str | None = None, limit: int | 
 def _storage_health_report_plain(world_path: Path) -> dict[str, int]:
     db = open_leveldb(world_path / "db", create_if_missing=False)
     try:
-        stats = {
-            "total_records": 0,
-            "total_bytes": 0,
-            "map_art": 0,
-            "player": 0,
-            "ticking_area": 0,
-            "village": 0,
-            "scoreboard": 0,
-            "portal_cache": 0,
-            "nbt_records": 0,
-            "raw_records": 0,
-        }
-        for key, value in db.iterate():
-            stats["total_records"] += 1
-            stats["total_bytes"] += len(value)
-            category = classify_key(key)
-            if category in stats:
-                stats[category] += 1
-            if category != "chunk" and len(value) <= 1024 * 1024:
-                nbt, _ = try_parse_nbt(value)
-                if nbt is None:
-                    stats["raw_records"] += 1
-                else:
-                    stats["nbt_records"] += 1
-        return stats
+        return storage_health_counts(db)
     finally:
         db.close()
+
+
+def storage_health_counts(db) -> dict[str, int]:
+    stats = {
+        "total_records": 0,
+        "total_bytes": 0,
+        "map_art": 0,
+        "player": 0,
+        "ticking_area": 0,
+        "village": 0,
+        "scoreboard": 0,
+        "portal_cache": 0,
+        "nbt_records": 0,
+        "raw_records": 0,
+    }
+    for key, value in db.iterate():
+        stats["total_records"] += 1
+        stats["total_bytes"] += len(value)
+        category = classify_key(key)
+        if category in stats:
+            stats[category] += 1
+        if category != "chunk" and len(value) <= 1024 * 1024:
+            nbt, _ = try_parse_nbt(value)
+            if nbt is None:
+                stats["raw_records"] += 1
+            else:
+                stats["nbt_records"] += 1
+    return stats
 
 
 def storage_health_report(world_path: Path) -> dict[str, int]:

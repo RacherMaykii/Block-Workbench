@@ -127,6 +127,14 @@ class PlyvelBackend:
 class BWNativeBackend:
     name = "bw_leveldb_native"
 
+    def iterate_prefix(self, prefix: bytes) -> Iterator[tuple[bytes, bytes]]:
+        return self._iterate(prefix=prefix)
+
+    def level_zero_files(self) -> int | None:
+        read_property = getattr(self._db, "property_value", None)
+        raw = read_property(b"leveldb.num-files-at-level0") if read_property else None
+        return int(raw) if raw is not None else None
+
     def __init__(self, db) -> None:
         self._db = db
         self._iterate = db.iterate

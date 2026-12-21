@@ -184,7 +184,9 @@ automatic reverse migration. Use settings schema previous_key for renamed prefer
 
 会话切换后重新读取会话标识，失效旧基线/需求绑定。隐藏页面应停止轮询，恢复时重新检查会话。插件不能从 CLI 伪造 GUI 确认。
 
-## Optional read-only MCP tools
+## Optional MCP tools
+
+See the [plugin MCP authoring guide](PLUGIN_MCP_SPEC.md) for SDK examples, typed queries, image snapshots, per-plugin grants and cancellable analysis jobs.
 
 To run from source, install `python -m pip install -r requirements-mcp.txt` in the GUI environment. For a Windows distribution, build the GUI first, then run `python -m PyInstaller --distpath dist/BlockWorkbench/tools BlockWorkbenchMCP.spec` from the application source directory. Place the resulting `tools/BlockWorkbenchMCP.exe` next to the GUI under its installation directory. The MCP client launches the stdio process with the endpoint from Settings. Only the GUI accesses the current safe copy.
 
@@ -197,6 +199,26 @@ if hasattr(api, "mcp"):
 ```
 
 With plugin access granted, clients can discover `plugin.<plugin_id>.stations` via `list_plugin_tools` and use `offset` and `limit` (default 64, maximum 128). Each plugin may register 16 tools, each snapshot up to 10,000 rows and 512 KiB of JSON. Publish only data intended for external use, never credentials or local paths. Republish after a world, dimension or revision change. Call `api.mcp.unregister("stations")` to withdraw a tool.
+
+### Temporary edits over MCP
+
+The GUI grants read-only, reviewed or automatic access per connection. After granting write access, refresh the tool list. Clients cannot grant permissions, expand the selection, approve changes, bypass protected blocks or save the original world.
+
+- `set_block(pos, block)`, `fill_region(origin, size, block)`, `replace_blocks(origin, size, source, block)` and `submit_patch(changes)` use absolute XYZ coordinates and unambiguous Minecraft identifiers. A batch contains up to 256 distinct `{pos, block}` entries. A box spans at most 64 per axis and 4096 cells in total. Only the selected Overworld chunks in a safe session are writable (Y -64 through 319). The 256 MiB plugin baseline limit applies to the isolated verification neighbourhood, not the entire MCP world. Allow disk space for staging and up to five prior databases.
+- `set_block_state(pos, state)` and `submit_states(changes)` accept complete verified Bedrock states: `{name, states, version}`. Use `get_block` to inspect a known variant. Unsupported variants are rejected.
+- `edit_area(origin, size, block)` and `replace_area(origin, size, source, block)` process up to 65536 cells in batches. `submit_transaction(steps)` runs 1-16 ordered `{operation, args}` block, biome or chunk edits on one staged copy. Only a successful transaction can be installed. Limits: 128 batches, 65536 equivalent cells per transaction, 262144 per grant.
+- `set_biome(chunk, biome_id)` replaces one chunk. `paint_biome(origin, size, biome_id)` takes absolute block XZ and covers all heights (16 units per column). Align the origin and size to 4 for 3D data.
+- With chunk permission, `copy_chunks(chunk, size, title)` returns a task; poll for status `copied` and its `package_id`. Use `list_packages`, `rename_package`, `remove_package`, `paste_chunks` or `delete_chunks` (chunk XZ coordinates). The eight-package clipboard expires with the grant. Separate library grants and GUI approval allow persistence across worlds. See the [MCP agent guide](MCP_AGENT_GUIDE.md). Paste and delete require human review; entity and pending tick data are unsupported.
+- `list_map_art` and `get_map_art(map_id)` require world-wide art read access. With separate write permission, submit `import_map_art(rgba_base64)` or `replace_map_art(map_id, rgba_base64)` as a standalone reviewed task. IDs are decimal strings. Supply exactly 128x128 raw RGBA pixels, not a PNG. A map or chunk costs 4096 units.
+- Poll `get_patch_status(patch_id)` for progress: preparing, pending_review, applying, applied, copied, cancelled, rejected or failed. `cancel_patch` works only before applying. Use `preview_patch(patch_id, offset, limit)` and `compare_patch(patch_id)` for the latest details and PNG. Approval is GUI-only. `list_history` reports the last 32 tasks and the available undo/redo IDs. Use the first ID of the appropriate stack with `undo_patch` or `redo_patch`; each inverse gets a fresh ID. External changes invalidate restoration. Do not automatically retry an uncertain write.
+- Plugin writes require an extra GUI permission. Register a static relative template; the client supplies only the absolute `origin`. The host validates and applies the translated batch through the same workflow. Unregister using the same method as a snapshot.
+
+```python
+if hasattr(getattr(api, "mcp", None), "register_patch"):
+    api.mcp.register_patch("marker", "Place a cobblestone marker", [
+        {"pos": [0, 0, 0], "block": "minecraft:cobblestone"},
+    ])
+```
 
 ## World edits
 

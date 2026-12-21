@@ -10,7 +10,7 @@ from mcp import types
 from mcp.server.lowlevel import NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 
-from core.mcp_contract import REQUEST_LIMIT, RESPONSE_LIMIT, TOOLS
+from core.mcp_contract import REQUEST_LIMIT, RESPONSE_LIMIT, TOOLS, MUTATIONS
 
 
 class Link:
@@ -20,6 +20,7 @@ class Link:
         self.writer = None
         self.session = None
         self.catalog = None
+        self.images = set()
 
     def close(self):
         if self.writer is not None:
@@ -65,8 +66,17 @@ class Link:
             values = result["result"]["tools"]
         except ConnectionError:
             values = [definition for _, definition in TOOLS.values()]
-        return [types.Tool(**definition, annotations=types.ToolAnnotations(
-            readOnlyHint=True, destructiveHint=False, openWorldHint=False)) for definition in values]
+        result = []
+        self.images = set()
+        for definition in values:
+            kind = definition.pop("plugin_kind", None)
+            if kind == "image":
+                self.images.add(definition["name"])
+            write = (definition["name"] in MUTATIONS or definition["name"] in ("cancel_plugin_task","cancel_plugin_request")
+                     or kind in ("task","template","request"))
+            result.append(types.Tool(**definition, annotations=types.ToolAnnotations(
+                readOnlyHint=not write, destructiveHint=write, openWorldHint=False)))
+        return result
 
     async def monitor(self):
         while True:
@@ -81,7 +91,7 @@ class Link:
 
 async def serve(endpoint):
     link = Link(endpoint)
-    server = Server("block-workbench", version="0.1.0")
+    server = Server("block-workbench", version="0.2.0")
 
     @server.list_tools()
     async def list_tools():
@@ -95,7 +105,7 @@ async def serve(endpoint):
         if "error" in response:
             raise ValueError(response["error"])
         value = response["result"]
-        image = value.pop("png_base64", None) if name == "get_map_preview" else None
+        image = value.pop("png_base64", None) if name in ("get_map_preview", "get_map_art", "compare_patch") or name in link.images else None
         content = [types.TextContent(type="text", text=json.dumps(value, ensure_ascii=False))]
         if image:
             content.append(types.ImageContent(type="image", data=image, mimeType="image/png"))

@@ -69,21 +69,32 @@ class DB:
             self.close()
             raise LevelDBNativeError("Failed to create LevelDB read/write options.")
 
-    def iterate(self) -> Iterator[tuple[bytes, bytes]]:
+    def iterate(self, *, prefix: bytes = b"") -> Iterator[tuple[bytes, bytes]]:
         self._ensure_open()
+        if not isinstance(prefix, bytes):
+            raise TypeError("prefix must be bytes")
         lib = self._lib.lib
         iterator = lib.leveldb_create_iterator(self._db, self._read_options)
         if not iterator:
             raise LevelDBNativeError("leveldb_create_iterator returned null.")
         error_to_raise: BaseException | None = None
         try:
-            lib.leveldb_iter_seek_to_first(iterator)
+            seek = getattr(lib, "leveldb_iter_seek", None)
+            if prefix and seek:
+                seek(iterator, prefix, len(prefix))
+            else:
+                lib.leveldb_iter_seek_to_first(iterator)
             while bool(lib.leveldb_iter_valid(iterator)):
                 key_length = ctypes.c_size_t()
                 value_length = ctypes.c_size_t()
                 key_ptr = lib.leveldb_iter_key(iterator, ctypes.byref(key_length))
-                value_ptr = lib.leveldb_iter_value(iterator, ctypes.byref(value_length))
                 key = copy_c_buffer(key_ptr, key_length.value)
+                if prefix and not key.startswith(prefix):
+                    if key > prefix:
+                        break
+                    lib.leveldb_iter_next(iterator)
+                    continue
+                value_ptr = lib.leveldb_iter_value(iterator, ctypes.byref(value_length))
                 value = copy_c_buffer(value_ptr, value_length.value)
                 yield key, value
                 lib.leveldb_iter_next(iterator)

@@ -8,6 +8,7 @@ from PySide6.QtNetwork import QLocalServer
 
 from core.mcp_contract import Denied, REQUEST_LIMIT, RESPONSE_LIMIT
 from ui.mcp_tools import ReadTools
+from ui.mcp_edits import Edits
 
 
 class _Sample(QThread):
@@ -27,10 +28,13 @@ class _Sample(QThread):
 class LocalBridge(QObject):
     changed = Signal()
     audit = Signal(str, str)
+    notice = Signal(str)
 
     def __init__(self, host):
         super().__init__(host)
         self.tools = ReadTools(host)
+        self.edits = self.tools.edits = Edits(self)
+        self.tools.jobs.notify = self.analysis_finished
         self.server = QLocalServer(self)
         self.server.setSocketOptions(QLocalServer.SocketOption.UserAccessOption)
         self.server.newConnection.connect(self.accept)
@@ -42,6 +46,12 @@ class LocalBridge(QObject):
         self.deadline.setSingleShot(True)
         self.deadline.timeout.connect(self.disconnect_client)
         self.next_read = 0
+
+    def analysis_finished(self, name, status):
+        label = {"failed":"分析失败","completed":"分析完成","cancelled":"已取消"}[status]
+        self.audit.emit(name,label)
+        self.notice.emit(name + " · " + label)
+        self.changed.emit()
 
     def start(self, name):
         if not self.server.listen(name):
@@ -89,6 +99,7 @@ class LocalBridge(QObject):
 
     def reset_world(self):
         self.revoke()
+        self.edits.reset()
         for plugin in self.tools.plugins():
             plugin.clear_data()
 
@@ -118,14 +129,15 @@ class LocalBridge(QObject):
             if not self.tools.check_session():
                 self.changed.emit()
             if msg.get("op") == "list":
-                self.reply("", {"tools": [spec for _, spec in self.tools.catalog().values()]})
+                self.reply("", {"tools": list(self.tools.definitions())})
                 return
             key = msg.get("name")
             if msg.get("op") != "call" or not isinstance(key, str) or key not in self.tools.catalog():
-                raise Denied("未知的只读工具。")
+                raise Denied("未知工具或未授权。")
             name = key
-            if self.job is not None:
-                raise Denied("上一次方块查询尚未结束。")
+            if self.job is not None and name not in ("get_patch_status", "preview_patch", "cancel_patch", "list_history",
+                    "get_app_info", "get_capabilities", "get_request_status", "get_plugin_request", "cancel_plugin_request"):
+                raise Denied("上一次任务尚未结束。")
             result = self.tools.request(name, msg.get("args"))
             if isinstance(result, tuple):
                 if monotonic() < self.next_read:
@@ -167,6 +179,17 @@ class LocalBridge(QObject):
             error = "响应过大，请缩小查询范围。"
             payload = json.dumps({"error": error}).encode()
         if name:
-            self.audit.emit(name, error or "成功")
+            if error or name not in ("get_plugin_task", "list_plugin_tasks", "get_plugin_request"):
+                self.audit.emit(name, error or "成功")
+            if name not in ("get_app_info", "get_capabilities", "get_patch_status", "preview_patch", "get_request_status",
+                             "get_plugin_task", "list_plugin_tasks", "cancel_plugin_task", "get_plugin_request", "cancel_plugin_request"):
+                if error:
+                    self.notice.emit(f"{name} · {error}")
+                elif "patch_id" not in value and "task_id" not in value and "ticket" not in value:
+                    label = {"get_selection": "读取选区", "get_world_info": "读取存档概要",
+                             "get_map_preview": "读取地图预览", "read_region": "读取区域方块",
+                             "get_block": "查询方块", "get_block_statistics": "统计方块",
+                             "list_plugin_tools": "列出插件工具"}.get(name, name)
+                    self.notice.emit(label + " · 已完成")
         if self.client is not None:
             self.client.write(payload + b"\n")

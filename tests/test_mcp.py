@@ -159,6 +159,45 @@ class MCPTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             plugin.publish("items", [lambda: None])
 
+    def test_edit_grant_cannot_expand_or_survive_disconnect(self):
+        self.assertNotIn("set_block", self.tools.catalog())
+        self.tools.authorize(["selection", "blocks"], "review")
+        self.assertIn("set_block", self.tools.catalog())
+        self.host.map_view.selected.add((2, 2))
+        self.assertNotIn("set_block", self.tools.catalog())
+        self.assertFalse(self.tools.grant)
+        self.tools.authorize(["selection", "blocks"], "auto")
+        self.bridge.disconnect_client()
+        self.assertFalse(self.tools.can_write())
+        self.assertTrue(self.bridge.edits.stop.is_set())
+
+    def test_plugin_writes_are_separate(self):
+        api = PluginSnapshots("demo", self.tools.context)
+        panel = self.host.more_functions_page
+        panel._apis["demo"] = SimpleNamespace(mcp=api)
+        panel.pages["demo"] = True
+        key = api.register_patch("post", "Post", [{"pos": [0, 0, 0], "block": "minecraft:stone"}])
+        scopes = ["selection", "blocks", "plugins"]
+        self.tools.authorize(scopes, "auto")
+        self.assertNotIn(key, self.tools.catalog())
+        self.tools.authorize(scopes + ["plugin_edits"], "review")
+        self.assertIn(key, self.tools.catalog())
+        panel._apis.clear()
+        self.assertNotIn(key, self.tools.catalog())
+
+    def test_history_is_bound_to_the_grant(self):
+        scopes = ["selection", "blocks"]
+        self.tools.authorize(scopes, "review")
+        edits = self.bridge.edits
+        token = "a"*32
+        edits.tasks[token] = {"patch_id":token, "status":"applied"}
+        edits.past.append(SimpleNamespace(token=token, epoch=self.tools.epoch, summary="test"))
+        self.assertEqual(len(self.tools.request("list_history", {})["undo"]), 1)
+        self.tools.authorize(scopes, "auto")
+        self.assertEqual(self.tools.request("list_history", {})["undo"], [])
+        with self.assertRaises(Denied):
+            self.tools.request("get_patch_status", {"patch_id":token})
+
     def test_config_formats(self):
         import tomllib
         endpoint = "bw-mcp-" + "1" * 32

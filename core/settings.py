@@ -100,6 +100,7 @@ class AppSettings:
     sidebar_hidden: list[bool] = field(default_factory=lambda: [False, False])
     developer_tools: bool = False
     mcp_endpoint: str = ""
+    mcp_notify: bool = True
 
 
 def load_settings() -> AppSettings:
@@ -158,6 +159,7 @@ def load_settings() -> AppSettings:
             sidebar_widths=pair("sidebar_widths", int, [250, 270]),
             sidebar_hidden=pair("sidebar_hidden", bool, [False, False]),
             developer_tools=data.get("developer_tools") is True,
+            mcp_notify=bool(data.get("mcp_notify", True)),
             mcp_endpoint=str(data.get("mcp_endpoint", "")),
             render_step=render_step,
             auto_cache_cleanup=auto_cache_cleanup,
@@ -210,6 +212,7 @@ def save_settings(settings: AppSettings) -> None:
                 "sidebar_hidden": settings.sidebar_hidden,
                 "developer_tools": settings.developer_tools,
                 "mcp_endpoint": settings.mcp_endpoint,
+                "mcp_notify": settings.mcp_notify,
                 "render_step": settings.render_step,
                 "auto_cache_cleanup": settings.auto_cache_cleanup,
                 "cache_limit_mb": settings.cache_limit_mb,

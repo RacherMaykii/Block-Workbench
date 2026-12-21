@@ -97,6 +97,8 @@ def _export_package_plain(
     render_step: int = 4,
     progress: Callable[[int, int, str], None] | None = None,
     thumbnail_image: QImage | None = None,
+    *,
+    record_loader: Callable[[int, int], list[tuple[bytes, bytes]]] | None = None,
 ) -> ChunkPackage:
     if not chunks:
         raise ValueError("No chunks selected.")
@@ -115,7 +117,7 @@ def _export_package_plain(
             if progress:
                 progress(index - 1, len(sorted_chunks), f"正在复制区块 {index}/{len(sorted_chunks)}")
             records = []
-            for suffix, value in load_snapshot_chunk(cx, cz):
+            for suffix, value in (record_loader or load_snapshot_chunk)(cx, cz):
                 if is_actor_suffix(suffix):
                     skipped_actor_records += 1
                     continue

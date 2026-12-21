@@ -78,6 +78,9 @@ class LevelDBCLibrary:
         self.lib.leveldb_iter_destroy.restype = None
         self.lib.leveldb_iter_seek_to_first.argtypes = [c_void_p]
         self.lib.leveldb_iter_seek_to_first.restype = None
+        if hasattr(self.lib, "leveldb_iter_seek"):
+            self.lib.leveldb_iter_seek.argtypes = [c_void_p, c_char_p, c_size_t]
+            self.lib.leveldb_iter_seek.restype = None
         self.lib.leveldb_iter_valid.argtypes = [c_void_p]
         self.lib.leveldb_iter_valid.restype = c_ubyte
         self.lib.leveldb_iter_next.argtypes = [c_void_p]

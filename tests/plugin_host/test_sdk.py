@@ -53,6 +53,12 @@ class SDKTests(unittest.TestCase):
             self.pack("invalid")
         self.assertFalse((self.root / "invalid.bwplugin").exists())
 
+    def test_mcp_manifest_preflight(self):
+        self.pack(mcp={"min_api":2,"requires":["images","queries","tasks"]})
+        for index, spec in enumerate(({"min_api":3},{"min_api":True},{"requires":["shell"]},{"unexpected":[] })):
+            with self.assertRaises(PluginError):
+                self.pack("bad"+str(index),mcp=spec)
+
     def test_host_ranges_dependencies_and_cycles(self):
         with self.assertRaises(PluginError):
             self.pack("future", host_version={"min": "99.0"})

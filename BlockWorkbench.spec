@@ -18,7 +18,7 @@ def include(relative):
 binaries = [include(vendor / name) for name in ("leveldb_bedrock_nocompact.dll", "snappy.dll")]
 datas = [include(Path(item)) for item in (
     "resources/app_icons", "resources/ui_icons", "resources/style.qss", "resources/block_templates",
-    "docs/images", "docs/HELP.md", "docs/PLUGIN_HOST_API.md",
+    "docs/images", "docs/HELP.md", "docs/PLUGIN_HOST_API.md", "docs/MCP_AGENT_GUIDE.md",
     "README.md", "CHANGELOG.md", "THIRD_PARTY_NOTICES.md",
 )]
 datas += [include(vendor / "LEVELDB_COMMIT.txt"), include(native / "LICENSES")]

@@ -39,7 +39,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core import biome_editor
+from core import biome_editor, constants, mcp_journal
 from core import diagnostics
 from core.cache_manager import enforce_cache_limit, reset_cache_index
 from core.constants import APP_DIR, APP_VERSION, BIOME_CACHE, CHUNK_LIBRARY, ISSUES_URL, ITEM_ICONS_CACHE, DIAGNOSTIC_DIR, LOG_DIR, MAP_CACHE, REPOSITORY_URL, RESOURCES, directory_size_bytes, ensure_app_dirs
@@ -223,6 +223,7 @@ class MainWindow(
         self.export_png_action = QAction("导出 PNG...", self)
         self.export_png_action.triggered.connect(self.export_png)
         self.mcp_bridge = LocalBridge(self)
+        self.map_view.selectionChanged.connect(self.mcp_bridge.tools.selection_changed)
         self._build_shell()
         self._build_status_overlay()
         self._build_shortcuts()
@@ -982,6 +983,12 @@ class MainWindow(
 
     def try_recover_session(self) -> None:
         probe = WorldSession()
+        if mcp_journal.pending(constants.SESSION_WORLD).exists():
+            try:
+                probe.recover()
+            except Exception as exc:
+                QMessageBox.critical(self, "MCP 恢复失败", f"{exc}\n请保留 current_session 目录，勿覆盖或清理。")
+                return
         if not probe.has_recoverable_session():
             return
         result = QMessageBox.question(self, "恢复会话", "发现上次未关闭的临时存档，是否恢复？")
@@ -1602,6 +1609,7 @@ class MainWindow(
         if self._width_timer.isActive():
             self.persist_workspace()
         self.mcp_bridge.stop()
+        self.mcp_bridge.edits.reset()
         self.workspace_timer.stop()
         self.biome_autosave_timer.stop()
         self.biome_filter_refresh_timer.stop()
@@ -1652,7 +1660,7 @@ class MainWindow(
                 diagnostics.cleanup_logs(self.settings.log_limit_mb, self.settings.log_keep_count)
             except Exception:
                 pass
-        if self.session_info():
+        if self.session_info() and not mcp_journal.pending(constants.SESSION_WORLD).exists():
             self.session.clear_temporary_session(include_caches=False)
         super().closeEvent(event)
 
