@@ -7,7 +7,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QWidget
+from PySide6.QtCore import QTimer
 from shiboken6 import delete
 from ui.main_window import MainWindow
 
@@ -169,8 +170,9 @@ class PluginNavigationTests(unittest.TestCase):
             self.window.session = SimpleNamespace(is_open=True, info=info)
             self.window.map_view.map_bounds = (-2, -2, 2, 2)
             self.window.map_view.selected = {(-1, -1), (-1, 0), (0, -1)}
-            page._open_plugin(plugin)
-            information.assert_called_once()
+            with patch.object(QMessageBox, "exec", autospec=True) as popup:
+                page._open_plugin(plugin)
+            popup.assert_called_once()
             self.assertNotIn("sample", page.pages)
 
             information.reset_mock()
@@ -178,6 +180,137 @@ class PluginNavigationTests(unittest.TestCase):
             page._open_plugin(plugin)
             information.assert_not_called()
             self.assertIn("sample", page.pages)
+
+    def test_mcp_select_all_only_available_without_selection(self):
+        from core.mcp_contract import SELECTION_SCOPES
+        w = self.window
+        panel, page = w.mcp_panel, w.more_functions_page
+        building = dict(id="build_workspace", name="AI建筑", version="1.0.0",
+                        requires={"selection": True}, contributes={"mcp":["read","request"]})
+        with patch.object(page.manager, "list_installed", return_value=[building]), patch.object(
+                panel.bridge, "client", object()):
+            page.refresh()
+            panel.mode.button(1).click()
+            panel.select_all.click()
+            for scope in SELECTION_SCOPES:
+                self.assertFalse(panel.checks[scope].isEnabled(), scope)
+                self.assertFalse(panel.checks[scope].isChecked(), scope)
+            for scope in ("world","scores","score_write","map","art_read","art_write","areas",
+                          "players","inventory_write","level_write","library_read","library_write"):
+                self.assertTrue(panel.checks[scope].isChecked(), scope)
+            self.assertFalse(panel.build_preset.isEnabled())
+            self.assertFalse(panel.selected_plugins())
+            w.map_view.map_bounds = (0,0,1,1)
+            w.map_view.selected = {(0,0)}
+            w.map_view.selectionChanged.emit(1)
+            self.assertTrue(panel.build_preset.isEnabled())
+            self.assertTrue(panel.checks["blocks"].isEnabled())
+            self.assertFalse(panel.checks["blocks"].isChecked())
+            panel.select_all.click()
+            self.assertTrue(panel.checks["blocks"].isChecked())
+            self.assertTrue(panel.selected_plugins())
+            w.map_view.selected.clear()
+            w.map_view.selectionChanged.emit(0)
+            self.assertFalse(panel.selected_plugins())
+            self.assertFalse(panel.checks["blocks"].isChecked())
+            self.assertTrue(panel.checks["scores"].isChecked())
+
+    def test_mcp_permissions_before_open_and_after_disable(self):
+        from PySide6.QtWidgets import QCheckBox, QDialog
+        w = self.window
+        page, panel = w.more_functions_page, w.mcp_panel
+        tools = panel.bridge.tools
+        p = dict(id="sample", name="AI建筑", version="1.0.0", schema_version=2,
+                 contributes={"mcp":["read","image","request"]})
+        with patch.object(page.manager,"list_installed",return_value=[p]), patch.object(
+                page.manager,"create_page",return_value=QWidget()) as factory:
+            page.refresh()
+            slot, = tools.plugins()
+            self.assertFalse(tools.grant)
+            self.assertFalse(page.pages)
+            self.assertIn("可配置 1",panel.plugin_count.text())
+            def check(dialog):
+                for cb in dialog.findChildren(QCheckBox):
+                    if cb.isEnabled():
+                        cb.click()
+                return QDialog.DialogCode.Accepted
+            with patch.object(QDialog,"exec",check):
+                panel.plugin_button.click()
+            kinds = {"read","image","request"}
+            self.assertEqual(panel.selected_plugins(),{slot:kinds})
+            factory.assert_not_called()
+            self.assertFalse(tools.grant)
+            with patch.object(tools,"session",return_value=("test","main")), patch.object(
+                    tools,"context",return_value=(("test","main"),0)):
+                tools.authorize(["plugins"],permissions=panel.selected_plugins())
+                self.assertEqual(tools.request("list_plugin_tools",{})["tools"],[])
+                page._open_plugin(p)
+                self.assertIs(page._apis["sample"].mcp,slot)
+                self.assertTrue(tools.permitted(slot,"request"))
+                page.toggle(p,False)
+                self.assertEqual(list(tools.plugins()),[])
+                self.assertFalse(tools.grant)
+            page.toggle(p,True)
+            new, = tools.plugins()
+            self.assertIsNot(slot,new)
+            self.assertEqual(panel.plugin_choices[new],kinds)
+            self.assertFalse(tools.permitted(new,"request"))
+            p["version"] = "1.0.1"
+            page.refresh()
+            self.assertFalse(panel.selected_plugins())
+
+    def test_selection_entry_explains_and_only_clears_on_request(self):
+        w = self.window
+        page, view = w.more_functions_page, w.map_view
+        p = dict(id="sample", name="AI建筑", version="0.70.0", schema_version=2,
+                 requires={"selection":True}, contributes={"actions":[
+                     dict(id="clip", title="AI建筑", location="chunk.sidebar"),
+                     dict(id="context", title="AI建筑", location="chunk.context_menu")]})
+        with patch.object(page.manager,"list_installed",return_value=[p]):
+            page.refresh()
+        button = w.plugin_actions_layout.itemAt(0).widget()
+        self.assertTrue(button.isEnabled())
+        with patch.object(QMessageBox,"information") as popup:
+            button.click()
+            self.assertIn("存档",popup.call_args.args[2])
+        root = Path(self.temp.name)
+        info = SimpleNamespace(safe_operation_mode=True, original_path=root/"original", world_path=root/"copy")
+        w.session = SimpleNamespace(is_open=True, info=info)
+        view.map_bounds = (-3,-3,3,3)
+        page.update_availability()
+        with patch.object(QMessageBox,"information") as popup:
+            button.click()
+            self.assertIn("框选",popup.call_args.args[2])
+        view.selected = {(-1,-1),(0,-1),(0,0)}
+        page.update_availability()
+        msg = []
+        def choose(i):
+            box = self.app.activeModalWidget()
+            msg.append(box.text())
+            if i == 0:
+                box.defaultButton().click()
+            else:
+                next(b for b in box.buttons() if "重新框选" in b.text()).click()
+        QTimer.singleShot(0,lambda:choose(0))
+        button.click()
+        self.assertIn("缺少 1 个",msg[-1])
+        self.assertEqual(len(view.selected),3)
+        view.selected.add((-30,7))
+        page.update_availability()
+        self.assertTrue(button.isEnabled())
+        menu = QMenu(w)
+        page.extend_menu(menu,"chunk.context_menu")
+        self.assertTrue(menu.actions()[0].isEnabled())
+        with patch.object(page,"request_selection") as navigate, patch.object(w,"update_actions"):
+            QTimer.singleShot(0,lambda:choose(1))
+            menu.actions()[0].trigger()
+            navigate.assert_called_once()
+        self.assertIn("(-30, 7)",msg[-1])
+        self.assertFalse(view.selected)
+        self.assertNotIn("sample",page.pages)
+        page._failed["sample"]="broken"
+        page.update_availability()
+        self.assertFalse(button.isEnabled())
 
     def test_clip_action_is_injected_and_busy_plugin_cannot_be_uninstalled(self):
         page = self.window.more_functions_page

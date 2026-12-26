@@ -12,7 +12,7 @@ class ExtensionMixin:
     def extend_menu(self, menu, location):
         for p, action in self.contributions(self.center.plugins.values(), location):
             item = menu.addAction(icon_for(p), action["title"])
-            item.setEnabled(not self.reason(p, action))
+            item.setEnabled(not self.reason(p, action) or self.explain_on_click(p, action))
             item.triggered.connect(lambda checked=False, p=p, a=action: self._open_plugin(p, action=a))
 
     def register_extensions(self, installed):

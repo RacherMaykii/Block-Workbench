@@ -56,6 +56,15 @@ class RecordFlow(unittest.TestCase):
         self.assertEqual(self.settle()["status"],"applied",self.edits.report)
         return report["patch_id"]
 
+    def test_review_score_without_loaded_map(self):
+        self.host.map_view.selected.clear()
+        self.host.map_view.map_bounds = None
+        self.tools.authorize(["scores","score_write"], "review")
+        token = self.apply("add_objective", objective="no_map")
+        self.assertIn("no_map", str(self.read("list_objectives")))
+        self.apply("undo_patch", patch_id=token)
+        self.assertEqual(_file_manifest(self.world), self.before)
+
     def test_permissions_and_nested_writes(self):
         self.tools.authorize(SCOPES)
         self.assertFalse(set(WORLD_WRITES) & self.tools.catalog().keys())

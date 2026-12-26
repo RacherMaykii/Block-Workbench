@@ -54,6 +54,9 @@ class SessionActions:
             names.append("常加载区域")
         if self._biome_pending:
             names.append("生物群系")
+        bridge = getattr(self, "mcp_bridge", None)
+        if bridge and self.session_info() and bridge.edits.draft_path().is_file():
+            names.append("外部控制（MCP 编辑草稿）")
         return names
 
     def content_busy(self):

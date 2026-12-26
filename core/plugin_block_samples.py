@@ -132,7 +132,7 @@ def _isolated_read(api, expected, reader):
     return result
 
 
-def block_slice(api, origin, size, expected):
+def block_slice(api, origin, size, expected, *, reader=None):
     start = _parse_position(origin, "origin")
     shape = _parse_position(size, "size")
     if any(not 1 <= n <= limit for n, limit in zip(shape, MAX_SLICE_SIZE)):
@@ -164,7 +164,7 @@ def block_slice(api, origin, size, expected):
         return {"context": expected, "origin": list(start), "size": list(shape),
                 "palette": list(names), "indices": indices}
 
-    return _isolated_read(api, expected, read)
+    return reader(read) if reader is not None else _isolated_read(api, expected, read)
 
 
 def _segments(start, stop):

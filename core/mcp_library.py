@@ -95,6 +95,12 @@ def _destination(folder, restore):
 
 
 def _load(folder,meta,row):
+    def read(x,z):
+        return json.loads(_file(folder/"records"/f"{x}_{z}.bin",16*1024**2))
+    return decode_package(meta,row,read)
+
+
+def decode_package(meta,row,read):
     from core.block_editor import parse_subchunk
 
     width,depth = row["size"]
@@ -112,7 +118,7 @@ def _load(folder,meta,row):
         origin = origin or [x-i,z-j]
         if origin != [x-i,z-j] or max(abs(x),abs(z))>1875000:
             raise Denied("区块坐标不一致。")
-        raw = json.loads(_file(folder/"records"/f"{x}_{z}.bin",16*1024**2))
+        raw = read(x,z)
         if not isinstance(raw,list) or len(raw)>128 or len(raw)!=entry["record_count"]:
             raise Denied("区块记录数不一致。")
         items = records[i,j] = {}

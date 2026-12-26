@@ -1,16 +1,18 @@
 """GUI-owned authorization, review and history for local MCP edits."""
 from threading import Event
-from PySide6.QtGui import QPixmap
 from core.mcp_operations import parts, image_png
 from uuid import uuid4
 
 from PySide6.QtCore import QObject, QThread, Qt, QTimer
-from PySide6.QtWidgets import QApplication, QDialog, QDialogButtonBox, QLabel, QPlainTextEdit, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QDialog, QMessageBox
 
 from core import mcp_journal
 from core.mcp_contract import Denied, MUTATIONS, HISTORY, ART, CHUNKS, WORLD_WRITES, DISK_ACTIONS, page, validate
 from core.mcp_edits import BUDGET, Transaction
+from core.mcp_contract import SESSION_EDITS, SESSION_ACTIONS
+from core.mcp_draft import DraftTask, DraftCommit
 from core.plugin_contract import PluginHostAPIError
+from ui.mcp_review import describe, review_dialog
 
 
 class _Work(QThread):
@@ -30,41 +32,6 @@ class _Work(QThread):
             self.error = f"操作失败（{type(exc).__name__}），请检查可用空间、存档格式和占用情况。"
 
 
-def describe(tx):
-    if tx.rows and "field" in tx.rows[0]:
-        return "；".join(detail(row) for row in tx.rows)
-    from collections import Counter
-    counts = Counter((r["before"],r["after"]) for r in tx.rows if "pos" in r)
-    labels = {"paint_biome":"生物群系","paste_chunks":"粘贴区块","delete_chunks":"删除区块"}
-    special = [f"地图画 {r['map_id']}" if "map_id" in r else f"{labels[r['kind']]} {r['chunk']}"
-               for r in tx.rows if "pos" not in r]
-    sample = []
-    for (a,b),n in counts.most_common(3):
-        if a != b:
-            sample.append(f"{a} → {b} × {n}")
-            continue
-        row = next(r for r in tx.rows if r["before"] == r["after"] == a and "pos" in r)
-        before,after = row["before_state"]["states"],row["after_state"]["states"]
-        keys = sorted(k for k in before.keys() | after.keys() if before.get(k)!=after.get(k))
-        change = "版本变化"
-        if keys:
-            key = keys[0]
-            change = f"{key}: {before.get(key,'无')} → {after.get(key,'无')}"[:100]
-        sample.append(f"{a} 属性变化 × {n}（首项 {change}）")
-    return f"{len(tx.rows)} 项变更，涉及 {len(tx.chunks)} 个区块。" + "；".join((special+sample)[:4])
-
-
-def detail(row):
-    if "field" in row:
-        return f"{row['field']}：{row['before']} → {row['after']}"
-    if "map_id" in row:
-        return f"地图画 {row['map_id']}：{row['before']} → {row['after']}"
-    if "pos" in row:
-        return f"{row['pos']}    {row['before_state']} → {row['after_state']}"
-    label = {"paint_biome":"生物群系（全部高度）","delete_chunks":"删除区块","paste_chunks":"粘贴区块"}[row["kind"]]
-    return f"{label} {row.get('origin',row['chunk'])} {row.get('size','')}    {row['before']} → {row['after']}"
-
-
 class Edits(QObject):
     def __init__(self, bridge):
         super().__init__(bridge)
@@ -74,6 +41,7 @@ class Edits(QObject):
         self.past, self.future = [], []
         self.library, self.tasks = {}, {}
         self.requests = {}
+        self.draft = None
         self.picture = None
         self.applying = False
         self.poll = QTimer(self)
@@ -92,6 +60,7 @@ class Edits(QObject):
 
     def cancel(self):
         self.stop.set()
+        self.draft = None
         self.report = {}
         self.rows = []
         self.tasks.clear()
@@ -124,6 +93,16 @@ class Edits(QObject):
         if not self.tools.can_write():
             raise Denied("需要重新授权。")
         payload = mcp_journal.digest([name, args]) if name else None
+        if self.draft:
+            for index,entry in enumerate(self.draft.entries):
+                step = entry.instruction
+                if step["args"].get("request_id")!=request_id:
+                    continue
+                if payload and payload!=mcp_journal.digest([step["name"],step["args"]]):
+                    raise Denied("请求编号已使用，参数不一致。")
+                return dict(request_id=request_id,operation=step["name"],patch_id=step["patch_id"],
+                            session_id=self.draft.token,step=index+1,replayed=True,
+                            status="staged" if index<self.draft.cursor else "undone")
         if request_id in self.requests:
             previous, report = self.requests[request_id]
             if payload and previous != payload:
@@ -141,9 +120,15 @@ class Edits(QObject):
                 return [{"patch_id":t.token,"summary":t.summary} for t in reversed(stack)
                         if t.epoch == self.tools.epoch]
             return {"undo":entries(self.past), "redo":entries(self.future), "tasks":list(self.tasks.values()),
-                    "remaining":BUDGET-self.tools.spent}
+                    "remaining":BUDGET-self.tools.spent-(self.draft.cost if self.draft else 0)}
         token = args["patch_id"]
         if token != self.report.get("patch_id"):
+            if name=="get_patch_status" and self.draft:
+                for i,entry in enumerate(self.draft.entries):
+                    step = entry.instruction
+                    if step["patch_id"]==token:
+                        return dict(patch_id=token,operation=step["name"],step=i+1,progress=100,
+                                    session_id=self.draft.token,status="staged" if i<self.draft.cursor else "undone")
             if name == "get_patch_status" and token in self.tasks:
                 return dict(self.tasks[token])
             raise Denied("任务不存在，或不属于当前授权。")
@@ -187,10 +172,59 @@ class Edits(QObject):
     def record_busy(self, action):
         if action in DISK_ACTIONS:
             return QApplication.activeModalWidget() is not None
-        if action not in WORLD_WRITES:
+        if action not in WORLD_WRITES and action!="commit_edit_session":
             return False
         return bool(QApplication.activeModalWidget() or getattr(self.host,"_level_pending",False)
                     or getattr(self.host,"_area_pending",False) or getattr(self.host,"_score_pending",False))
+
+    def draft_path(self):
+        from core.constants import SESSION_WORLD
+        return mcp_journal.draft_path(SESSION_WORLD)
+
+    def draft_info(self,name,args):
+        if not self.draft:
+            if name=="preview_edit_session":
+                raise Denied("请先开始或恢复编辑会话。")
+            return {"status":"idle","recoverable":self.draft_path().is_file()}
+        data = self.draft.info(args)
+        if name=="preview_edit_session":
+            data.update(page(self.draft.rows,args))
+            if self.draft.picture is not None:
+                data["png_base64"] = image_png(self.draft.picture)
+        return data
+
+    def close_draft(self,status):
+        if self.draft:
+            for report in self.tasks.values():
+                if report.get("session_id")==self.draft.token and report.get("status")=="staged":
+                    report.update(status=status,message="草稿已合并提交。" if status=="merged" else "草稿已放弃。")
+        self.draft = None
+        if status=="discarded":
+            self.picture = None
+            self.rows = []
+
+    def discard(self, *, local=False):
+        session = self.tools.session()
+        if self.active or self.bridge.job or self.host.content_busy() or not session or (not local and not self.tools.can_write()):
+            raise Denied("请等待任务完成，并确认授权仍然有效。")
+        mcp_journal.require_clean(self.host.session_info().world_path)
+        if not self.draft and not self.draft_path().is_file():
+            raise Denied("没有可放弃的草稿。")
+        answer = QMessageBox.question(self.host,"放弃编辑会话","将删除未提交的草稿和恢复记录，临时存档不会改变。是否继续？",
+                                      QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                                      QMessageBox.StandardButton.No)
+        if answer!=QMessageBox.StandardButton.Yes:
+            return {"status":"cancelled"}
+        if (self.active or self.bridge.job or self.host.content_busy() or self.tools.session()!=session
+                or (not local and not self.tools.can_write())):
+            raise Denied("任务或授权已变化。")
+        try:
+            self.draft_path().unlink(missing_ok=True)
+        except OSError as exc:
+            raise Denied("无法移除恢复记录，请检查文件权限。") from exc
+        self.close_draft("discarded")
+        self.bridge.changed.emit()
+        return {"status":"discarded"}
 
     def start(self, name, args, *, local=False):
         if self.active or self.bridge.job or not self._available():
@@ -207,7 +241,32 @@ class Edits(QObject):
             validate(args, MUTATIONS[operation]["inputSchema"])
         undo = None
         commands, cost = [], 0
-        if operation in DISK_ACTIONS:
+        opening = operation in {"begin_edit_session","resume_edit_session"}
+        committing = operation=="commit_edit_session"
+        virtual = opening or operation in {"undo_edit_step","redo_edit_step"} or (
+            operation in SESSION_EDITS and (self.draft is not None or tools.continuous))
+        marker = tools.context()
+        if self.draft and (not marker or self.draft.marker["revision"]!=marker[1]):
+            raise Denied("存档已变化，请放弃旧草稿后再操作。")
+        if opening and self.draft:
+            raise Denied("已有编辑会话。")
+        if not self.draft and operation in SESSION_ACTIONS and not opening:
+            raise Denied("请先开始或恢复编辑会话。")
+        if not self.draft and operation not in DISK_ACTIONS:
+            if self.draft_path().exists() != (operation=="resume_edit_session"):
+                raise Denied("请先恢复或放弃已有草稿；没有草稿时请新建会话。")
+        if self.draft and not (virtual or committing or operation in DISK_ACTIONS):
+            raise Denied("该操作不能混入编辑会话，请先提交或放弃草稿。")
+        if virtual and args.get("dry_run"):
+            raise Denied("编辑会话本身就是预览。请移除 dry_run 或改用逐笔模式。")
+        if operation in SESSION_ACTIONS:
+            region = {}
+            if committing:
+                cost = self.draft.cost
+                if tools.spent+cost>BUDGET:
+                    raise Denied("本次授权剩余额度不足。")
+                region = {"steps":self.draft.cursor,"records":len(self.draft.changes)}
+        elif operation in DISK_ACTIONS:
             if operation not in tools.catalog():
                 raise Denied("未授权本地区块库操作。")
             region = {}
@@ -224,11 +283,10 @@ class Edits(QObject):
             if operation=="copy_chunks" and len(self.library)>=8:
                 raise Denied("会话剪贴库最多保留 8 个包。")
             region = commands[0][2] if len(commands)==1 else {"steps":len(commands)}
-            if tools.spent + cost > BUDGET:
+            if tools.spent + cost + (self.draft.cost if self.draft else 0) > BUDGET:
                 raise Denied("本次授权剩余额度不足。")
         if not local and not tools.can_write():
             raise Denied("选区或授权已变更，请重新授权。")
-        marker = tools.context()
         if not marker or marker[0][1] != "minecraft:overworld":
             raise Denied("仅支持主世界安全副本。")
         self.local = local
@@ -240,10 +298,13 @@ class Edits(QObject):
             tx = LibraryTask(operation,args,self.library)
             tx.step = host.render_step
         else:
-            tx = Transaction(host.session, {"session_id": marker[0][0], "dimension": marker[0][1],
+            cls = DraftTask if virtual else DraftCommit if committing else Transaction
+            tx = cls(host.session, {"session_id": marker[0][0], "dimension": marker[0][1],
                                            "revision": marker[1]}, operation, args, region,
                              host.render_step, BUDGET-tools.spent)
-            tx.review = undo.review if undo else any(c[0] in ART | CHUNKS | WORLD_WRITES.keys() for c in commands)
+            tx.review = undo.review if undo else committing or any(c[0] in ART | CHUNKS | WORLD_WRITES.keys() for c in commands)
+            if committing or virtual:
+                tx.draft,tx.grant,tx.scopes = self.draft,self.request_grant(),tools.scopes
         tx.token = uuid4().hex
         tx.dry_run = args.get("dry_run", False)
         tx.epoch = -1 if local else tools.epoch
@@ -271,7 +332,7 @@ class Edits(QObject):
         def prepare():
             from ui.mcp_compare import compare
             tx.prepare(undo)
-            tx.picture = None if tx.record_action in WORLD_WRITES or tx.operation in DISK_ACTIONS else compare(tx)
+            tx.picture = compare(tx) if tx.art or getattr(tx,"images",None) else None
             tx.summary = describe(tx)
 
         self.run_job(prepare, self.prepared, "正在校验 MCP 修改")
@@ -316,6 +377,10 @@ class Edits(QObject):
             self.finish("failed", error or "授权、选区或存档状态已变化。")
             return
         tx = self.active
+        if isinstance(tx,DraftTask) and tx.operation!="copy_chunks":
+            tx.draft.picture = tx.picture
+            self.run_job(tx.publish,self.published,"正在保存 MCP 编辑草稿")
+            return
         if tx.operation=="copy_chunks":
             self.library[tx.package["package_id"]] = tx.package
             self.tools.spent += tx.cost
@@ -336,6 +401,22 @@ class Edits(QObject):
                 return
         self.submit_prepared()
 
+    def published(self):
+        error = self.end_job()
+        tx = self.active
+        if error:
+            self.finish("failed",error)
+            return
+        if not self.valid():
+            self.draft = None
+            self.finish("cancelled","草稿已保留，请重新授权并恢复。")
+            return
+        self.draft = draft = tx.draft
+        self.rows,self.picture = draft.rows,draft.picture
+        self.report.update(session_id=draft.token,steps=draft.cursor,records=len(draft.changes),
+                           count=len(draft.rows),cost=draft.cost,requires_review=True)
+        self.finish("staged",f"已暂存 {draft.cursor} 步，{len(draft.changes)} 条记录有变化。尚未写入临时存档。")
+
     def commit_preview(self, token):
         if not self.active or token != self.report.get("patch_id") or self.report.get("status") != "preview_ready":
             raise Denied("试运行不存在、已过期或已提交。")
@@ -354,37 +435,7 @@ class Edits(QObject):
         if not self.local and not tx.review and self.tools.mode == "auto":
             self.approve()
             return
-        dialog = self.dialog = QDialog(self.host)
-        disk = tx.operation in DISK_ACTIONS
-        dialog.setWindowTitle("MCP · 审核本地区块库操作" if disk else "MCP · 审核临时存档修改")
-        dialog.resize(810, 620 if self.picture is not None else 340)
-        layout = QVBoxLayout(dialog)
-        target = "本地区块库" if disk else "主世界安全副本"
-        label = QLabel(f"{self.name}  |  {target}\n{tx.summary}")
-        label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setWordWrap(True)
-        layout.addWidget(label)
-        caption = "地图画" if tx.art else "俯视图，青色标出影响范围"
-        if self.picture is not None:
-            layout.addWidget(QLabel(f"左：修改前      右：修改后（{caption}）"))
-            view = QLabel()
-            view.setPixmap(QPixmap.fromImage(self.picture))
-            layout.addWidget(view)
-        changes = QPlainTextEdit()
-        changes.setReadOnly(True)
-        changes.setPlainText("\n".join(detail(r) for r in tx.rows[:1000]))
-        if len(tx.rows)>1000:
-            changes.appendPlainText("仅显示前 1000 项，完整明细可分页查询。")
-        layout.addWidget(changes)
-        warning = "本地库跨存档保留，不随世界撤销。归档后可恢复。" if disk else "只修改临时副本。"
-        layout.addWidget(QLabel(warning + "5 分钟未确认将取消。"))
-        buttons = QDialogButtonBox()
-        apply = buttons.addButton("确认区块库操作" if disk else "应用到临时副本", QDialogButtonBox.ButtonRole.AcceptRole)
-        apply.setAutoDefault(False)
-        buttons.addButton("拒绝", QDialogButtonBox.ButtonRole.RejectRole).setDefault(True)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
+        dialog = self.dialog = review_dialog(self.host, self.name, tx, self.picture)
         dialog.finished.connect(self.reviewed)
         self.expiry.start(300000)
         dialog.open()
@@ -456,6 +507,8 @@ class Edits(QObject):
             if self.tools.epoch == tx.epoch:
                 self.tools.spent += tx.cost
         # History needs the verified before/after data, not clipboard references.
+        if isinstance(tx,DraftCommit):
+            self.close_draft("merged")
         tx.commands = []
         tx.allowed = frozenset()
         tx.args = {}
@@ -470,6 +523,10 @@ class Edits(QObject):
         from core.bedrock_db import save_snapshot_chunk
         from core.cache_manager import invalidate_position_tiles
         host = self.host
+        if getattr(tx,"draft_actions",set()) & WORLD_WRITES.keys():
+            host._reset_world_tool_state()
+            if tx.draft_actions & {"set_inventory_count","give_map_to_player"}:
+                host._reset_player_state()
         if tx.record_action in WORLD_WRITES:
             if tx.level_only:
                 host.load_level_dat_info(reset_default=True)

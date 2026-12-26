@@ -246,6 +246,7 @@ class Transaction:
                         row.update(before_state=entry["after_state"],after_state=entry["before_state"])
                     self.rows.append(row)
                 self.chunks, self.cost = undo.chunks, undo.cost
+                self.draft_actions = getattr(undo,"draft_actions",set())
                 self.art = [(key,b,a) for key,a,b in reversed(undo.art)]
                 self.old_records, self.old_images = undo.records, undo.images
                 self.records, self.images = undo.old_records, undo.old_images
@@ -284,6 +285,11 @@ class Transaction:
         # One bounded working set per transaction. Even overlapping edits see
         # earlier results without rotating a LevelDB log file after each batch.
         source = ops.get_chunks(self.stage, self.chunks, self.check, radius=2) if self.chunks else {}
+        updates = self.transform(source)
+        if self.chunks:
+            ops.write_checked(self.stage,updates)
+
+    def transform(self, source):
         self.old_records, self.old_images = self._render(source)
         jobs = []
         for name, data, region, coords, package in self.commands:
@@ -309,16 +315,15 @@ class Transaction:
             raise Denied("没有匹配的修改。")
         self.check()
         self.progress = 82
-        if self.chunks:
-            updates = {}
-            for pair, items in self.old_records.items():
-                before = dict(items)
-                after = source[pair]
-                for suffix in before.keys() | after.keys():
-                    if suffix != b"digp" and before.get(suffix) != after.get(suffix):
-                        updates[make_chunk_key(*pair,None,suffix)] = after.get(suffix)
-            ops.write_checked(self.stage,updates)
+        updates = {}
+        for pair, items in self.old_records.items():
+            before = dict(items)
+            after = source[pair]
+            for suffix in before.keys() | after.keys():
+                if suffix != b"digp" and before.get(suffix) != after.get(suffix):
+                    updates[make_chunk_key(*pair,None,suffix)] = after.get(suffix)
         self.records, self.images = self._render(source)
+        return updates
 
     def _render(self, source):
         if not self.chunks:

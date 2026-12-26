@@ -17,6 +17,7 @@ from core.plugin_host.services import Events, Snapshots
 from core.plugin_host.data import PluginData
 from ui.plugins.tasks import PluginTasks
 from ui.plugins.map_api import MapAPI
+from ui.plugins.mcp_registry import sync_registry
 from ui.plugins.center import PluginCenter, icon_for, scroll
 from ui.plugin_map_preview import capture_preview
 
@@ -34,6 +35,7 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
         self.pages: dict[str, QWidget] = {}
         self._contents: dict[str, QWidget] = {}
         self._apis = {}
+        self.mcp_slots = {}
         self._failed = {}
         self.incompatible = {}
         self.prefs = self.manager.preferences
@@ -75,6 +77,7 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             except ValueError as exc:
                 self.incompatible[plugin["id"]] = str(exc)
 
+        sync_registry(self, installed)
         entries = list(self.contributions(installed, "chunk.more"))
         for index, (plugin, action) in enumerate(entries):
             icon = Path(plugin["path"]) / plugin["icon"] if plugin.get("icon") else RESOURCES / "app_icons/Jigsaw_Block_s.png"
@@ -203,13 +206,44 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             return "请先在区块剪辑中加载区块地图。"
         if not chunks:
             return "请先在区块地图上框选一个矩形区域。"
-        if any(not (bounds[0] <= x <= bounds[2] and bounds[1] <= z <= bounds[3]) for x, z in chunks):
-            return "选区超出已加载地图范围，请重新框选。"
+        outside = sum(not (bounds[0] <= x <= bounds[2] and bounds[1] <= z <= bounds[3]) for x, z in chunks)
+        if outside:
+            example = next((x,z) for x,z in chunks if not (
+                bounds[0] <= x <= bounds[2] and bounds[1] <= z <= bounds[3]))
+            return (f"选区超出已加载地图范围。已选 {len(chunks)} 个区块，其中 {outside} 个越界，"
+                    f"例如区块 {example}。\n地图范围为 X {bounds[0]}～{bounds[2]}、Z {bounds[1]}～{bounds[3]}。")
         xs = {chunk[0] for chunk in chunks}
         zs = {chunk[1] for chunk in chunks}
-        if len(chunks) != (max(xs) - min(xs) + 1) * (max(zs) - min(zs) + 1):
-            return "选区必须是连续矩形，不能包含缺口。"
+        width, depth = max(xs) - min(xs) + 1, max(zs) - min(zs) + 1
+        if len(chunks) != width * depth:
+            return (f"选区必须是连续矩形。当前范围为 {width} × {depth} 个区块，"
+                    f"实际选中 {len(chunks)} 个，缺少 {width * depth - len(chunks)} 个。")
         return None
+
+    def _explain_selection(self, plugin, reason):
+        view = self.host.map_view
+        info = getattr(getattr(self.host, "session", None), "info", None)
+        if (not view.selected or view.map_bounds is None or self.host.loading or self.host.rendering
+                or not getattr(info, "safe_operation_mode", False) or not self.host.session.is_open):
+            QMessageBox.information(self, "插件暂不可用", reason)
+            return
+        selected = view.selected.copy()
+        dialog = QMessageBox(QMessageBox.Icon.Information, plugin["name"] + " · 请调整选区",
+                             reason, parent=self.host)
+        dialog.setInformativeText("地图可能还保留了上次选择的区块。可保留选区手动调整，"
+                                  "或清空选择后一次拖出新矩形，再点击插件。清空选择不会删除地图区块。")
+        keep = dialog.addButton("保留选区", QMessageBox.ButtonRole.RejectRole)
+        reset = dialog.addButton("清空并重新框选", QMessageBox.ButtonRole.ActionRole)
+        dialog.setDefaultButton(keep)
+        dialog.setEscapeButton(keep)
+        dialog.exec()
+        retry = dialog.clickedButton() is reset
+        dialog.deleteLater()
+        if (retry and self.center.can_leave() and getattr(self.host.session, "info", None) is info
+                and view.selected == selected and not self.host.loading and not self.host.rendering):
+            self.request_selection()
+            view.clear_selection()
+            self.host.status.showMessage("请在地图上拖出一个连续矩形，再点击" + plugin["name"] + "。")
 
     def _import(self, target=None, *, filename=None):
         if not self.center.can_leave():
@@ -290,6 +324,9 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
             self.workspace.removeWidget(stale_page)
             stale_page.deleteLater()
         api = self._apis.pop(plugin_id, None)
+        slot = self.mcp_slots.pop(plugin_id, None)
+        if slot is not None and slot is not getattr(api, "mcp", None):
+            self.host.mcp_bridge.tools.drop_plugin(slot)
         if api:
             if hasattr(api, "mcp"):
                 self.host.mcp_bridge.tools.drop_plugin(api.mcp)
@@ -347,12 +384,24 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
         finally:
             dialog.deleteLater()
 
-    def _open_plugin(self, plugin, button=None, action=None):
+    def prepare_build_workspace(self):
+        plugin = next((item for item in self.manager.list_installed() if item["id"] == "build_workspace"), None)
+        if not plugin or self.reason(plugin):
+            return False
+        self._open_plugin(plugin, background=True)
+        return plugin["id"] in self.pages
+
+    def _open_plugin(self, plugin, button=None, action=None, *, background=False):
         selection_error = self.reason(plugin, action)
-        if hasattr(self, "center") and not self.center.can_leave():
-            return
         if selection_error:
-            QMessageBox.information(self, "插件暂不可用", selection_error)
+            if background:
+                return
+            if self.explain_on_click(plugin, action):
+                self._explain_selection(plugin, selection_error)
+            else:
+                QMessageBox.information(self, "插件暂不可用", selection_error)
+            return
+        if not background and hasattr(self, "center") and not self.center.can_leave():
             return
         plugin_id = plugin["id"]
         try:
@@ -362,7 +411,8 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
                 api.events = Events(api.log)
                 api.tasks = PluginTasks(wrapper, api.log, api.ui.show_notification)
                 if hasattr(self.host, "mcp_bridge"):
-                    api.mcp = PluginSnapshots(plugin_id, self.host.mcp_bridge.tools.context, api.tasks)
+                    api.mcp = self.mcp_slots.get(plugin_id) or PluginSnapshots(plugin_id, self.host.mcp_bridge.tools.context)
+                    api.mcp.tasks = api.tasks
                 if hasattr(self.host.map_view, "plugin_maps"):
                     api.map = MapAPI(self.host.map_view, api.events, lambda: self.host.loading or self.host.rendering)
                     api.selection.set = api.map.select
@@ -394,9 +444,13 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
                 self.pages[plugin_id] = wrapper
                 self._contents[plugin_id] = content
                 self.workspace.addWidget(wrapper)
+                if hasattr(api, "mcp"):
+                    self.host.mcp_bridge.changed.emit()
                 api.log("activate " + plugin["version"])
                 self.notify(plugin_id, "on_activate")
                 api.settings.on_changed(lambda values: self.settings_changed(plugin_id, values))
+            if background:
+                return
             if hasattr(self, "center"):
                 self.enter(plugin_id)
             else:
@@ -418,4 +472,5 @@ class MoreFunctionsPage(RuntimeMixin, QWidget):
                 button.setEnabled(False)
                 button.setToolTip(str(exc))
             self.refresh()
-            QMessageBox.warning(self, "插件无法启动", str(exc))
+            if not background:
+                QMessageBox.warning(self, "插件无法启动", str(exc))

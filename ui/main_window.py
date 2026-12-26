@@ -991,7 +991,10 @@ class MainWindow(
                 return
         if not probe.has_recoverable_session():
             return
-        result = QMessageBox.question(self, "恢复会话", "发现上次未关闭的临时存档，是否恢复？")
+        warning = "发现上次未关闭的临时存档，是否恢复？"
+        if mcp_journal.draft_path(constants.SESSION_WORLD).is_file():
+            warning += "\n还存在未提交的 MCP 草稿。选择否将一并删除草稿。"
+        result = QMessageBox.question(self, "恢复会话", warning, QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes)
         if result == QMessageBox.StandardButton.Yes:
             self.recover_session_only()
         else:

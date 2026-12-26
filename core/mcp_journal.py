@@ -35,6 +35,10 @@ def pending(world):
     return world.parent / ".mcp-pending.json"
 
 
+def draft_path(world):
+    return world.parent / ".mcp-draft.json"
+
+
 def require_clean(world):
     if pending(world).exists() or pending(world).is_symlink():
         raise Denied("MCP 提交尚未完成。请保留临时目录并重启恢复，勿保存或切换世界。")
@@ -61,6 +65,7 @@ def begin(tx, world):
     require_clean(world)
     entry = dict(version=1, session=tx.context["session_id"], root=tx.root.name, level_only=tx.level_only,
                  before=_manifest_fingerprint(tx.before), after=_manifest_fingerprint(tx.after),
+                 draft_commit=tx.operation=="commit_edit_session",
                  receipt=getattr(tx, "receipt", None))
     _atomic(pending(world), entry)
     tx.keep_backup = True
@@ -72,6 +77,8 @@ def complete(world, entry):
     if receipt:
         path = _receipt_path(world, entry["session"], receipt["result"]["request_id"])
         _atomic(path, receipt)
+    if entry.get("draft_commit"):
+        draft_path(world).unlink(missing_ok=True)
     pending(world).unlink()
 
 

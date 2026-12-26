@@ -243,24 +243,29 @@ def _edit_area(db, session_id, action, args, allowed):
 
 
 def edit_record(tx):
-    action, sid = tx.operation, tx.context["session_id"]
     with closing(open_leveldb(tx.stage/"db")) as db:
-        if action.startswith("set_entity_"):
-            from core.mcp_entities import edit_actor
-            edit = edit_actor(db,sid,action,tx.args,tx.allowed)
-        elif action in {"give_map_to_player","set_inventory_count"}:
-            edit = _edit_inventory(db,sid,action,tx.args)
-        elif action in {"add_ticking_area","remove_ticking_area"}:
-            edit = _edit_area(db,sid,action,tx.args,tx.allowed)
-        else:
-            edit = _edit_score(db,action,tx.args)
+        updates,rows = record_delta(tx,db)
+    write_checked(tx.stage,updates)
+    return rows
+
+
+def record_delta(tx,db):
+    action, sid = tx.operation, tx.context["session_id"]
+    if action.startswith("set_entity_"):
+        from core.mcp_entities import edit_actor
+        edit = edit_actor(db,sid,action,tx.args,tx.allowed)
+    elif action in {"give_map_to_player","set_inventory_count"}:
+        edit = _edit_inventory(db,sid,action,tx.args)
+    elif action in {"add_ticking_area","remove_ticking_area"}:
+        edit = _edit_area(db,sid,action,tx.args,tx.allowed)
+    else:
+        edit = _edit_score(db,action,tx.args)
     key,value,label,before,after = edit
     if action=="set_score" and before==after:
         raise Denied("没有实际修改。")
     if value is not None:
         _checked(value)
-    write_checked(tx.stage,{key:value})
-    return [dict(field=label,before=before,after=after)]
+    return {key:value}, [dict(field=label,before=before,after=after)]
 
 
 def level_settings(world):

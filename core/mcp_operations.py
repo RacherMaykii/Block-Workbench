@@ -87,21 +87,25 @@ def _chunk_records(db, wanted, coords, check):
 
 
 def get_chunks(world, coords, check, *, radius=0):
+    with closing(open_leveldb(world/"db")) as db:
+        return read_chunks(db,coords,check,radius=radius)
+
+
+def read_chunks(db, coords, check, *, radius=0):
     wanted = {(x+i,z+j) for x,z in coords for i in range(-radius,radius+1) for j in range(-radius,radius+1)}
     records = {coord: {} for coord in wanted}
     size = 0
-    with closing(open_leveldb(world/"db")) as db:
-        for i,(key,val) in enumerate(_chunk_records(db, wanted, coords, check)):
-            if not i % 2048:
-                check()
-            p = parse_chunk_key(key)
-            if p and p.dimension_id is None and (p.cx,p.cz) in wanted:
-                size += len(val)
-                if size > 96*1024**2:
-                    raise Denied("局部区块数据过大，请缩小单批范围。")
-                records[p.cx,p.cz][p.suffix] = val
-            if key.startswith(b"digp") and len(key)==12 and val and struct.unpack("<ii",key[4:]) in coords:
-                records[struct.unpack("<ii",key[4:])][b"digp"] = val
+    for i,(key,val) in enumerate(_chunk_records(db, wanted, coords, check)):
+        if not i % 2048:
+            check()
+        p = parse_chunk_key(key)
+        if p and p.dimension_id is None and (p.cx,p.cz) in wanted:
+            size += len(val)
+            if size > 96*1024**2:
+                raise Denied("局部区块数据过大，请缩小单批范围。")
+            records[p.cx,p.cz][p.suffix] = val
+        if key.startswith(b"digp") and len(key)==12 and val and struct.unpack("<ii",key[4:]) in coords:
+            records[struct.unpack("<ii",key[4:])][b"digp"] = val
     return records
 
 
@@ -142,7 +146,7 @@ def chunks(tx, name, args, coords, package, records):
         if name == "copy_chunks":
             if not any(len(k)==2 and k.startswith(b"/") for k in old):
                 raise Denied("不能复制未生成的区块。")
-            copied[offset] = old
+            copied[offset] = dict(old)
             continue
         new = package["records"][offset] if package else {}
         if new == old:
@@ -196,6 +200,21 @@ def image_png(image):
 
 def read_maps(db, name, args):
     from core.map_art import _find_colors, _image_from_colors
+    if name == "get_map_art_batch":
+        items, images, cache = [], [], {}
+        for mid in args["map_ids"]:
+            if mid not in cache:
+                try:
+                    image = read_maps(db, "get_map_art", {"map_id":mid})
+                except KeyError:
+                    cache[mid] = {"map_id":mid, "status":"missing"}
+                except ValueError:
+                    cache[mid] = {"map_id":mid, "status":"invalid"}
+                else:
+                    cache[mid] = {"map_id":mid, "status":"ok", "image_index":len(images)}
+                    images.append(image["png_base64"])
+            items.append(cache[mid])
+        return {"items":items, "image_count":len(images), "images_base64":images}
     if name == "list_map_art":
         ids = []
         scan = getattr(db, "iterate_prefix", None)

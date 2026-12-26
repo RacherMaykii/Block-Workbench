@@ -101,6 +101,9 @@ class AppSettings:
     developer_tools: bool = False
     mcp_endpoint: str = ""
     mcp_notify: bool = True
+    mcp_enabled: bool = False
+    mcp_quick_access: bool = True
+    mcp_pairing_key: str = field(default="", repr=False)
 
 
 def load_settings() -> AppSettings:
@@ -160,6 +163,9 @@ def load_settings() -> AppSettings:
             sidebar_hidden=pair("sidebar_hidden", bool, [False, False]),
             developer_tools=data.get("developer_tools") is True,
             mcp_notify=bool(data.get("mcp_notify", True)),
+            mcp_enabled=data.get("mcp_enabled") is True,
+            mcp_quick_access=data.get("mcp_quick_access", True) is True,
+            mcp_pairing_key=str(data.get("mcp_pairing_key","")),
             mcp_endpoint=str(data.get("mcp_endpoint", "")),
             render_step=render_step,
             auto_cache_cleanup=auto_cache_cleanup,
@@ -213,6 +219,9 @@ def save_settings(settings: AppSettings) -> None:
                 "developer_tools": settings.developer_tools,
                 "mcp_endpoint": settings.mcp_endpoint,
                 "mcp_notify": settings.mcp_notify,
+                "mcp_enabled": settings.mcp_enabled,
+                "mcp_quick_access": settings.mcp_quick_access,
+                "mcp_pairing_key": settings.mcp_pairing_key,
                 "render_step": settings.render_step,
                 "auto_cache_cleanup": settings.auto_cache_cleanup,
                 "cache_limit_mb": settings.cache_limit_mb,

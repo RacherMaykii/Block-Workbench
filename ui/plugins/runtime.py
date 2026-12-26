@@ -167,9 +167,21 @@ class RuntimeMixin(ExtensionMixin):
             if key not in reasons:
                 reasons[key] = self.reason(p, action)
             reason = reasons[key]
-            btn.setEnabled(not reason)
+            btn.setEnabled(not reason or self.explain_on_click(p, action))
             if hasattr(btn, "setToolTip"):
                 btn.setToolTip(reason or p["name"])
+
+    @staticmethod
+    def needs_selection(p, action=None):
+        return bool(p.get("requires_selection") or p.get("requires", {}).get("selection")
+                    or "selection" in (action or {}).get("requires", ()))
+
+    def explain_on_click(self, p, action=None):
+        # Runtime prerequisites can be corrected on the map. Broken or disabled
+        # installations must still use the plugin manager's recovery controls.
+        pid = p["id"]
+        return (self.needs_selection(p, action) and self.prefs.enabled(pid)
+                and pid not in self.incompatible and pid not in self._failed)
 
     def reason(self, p, action=None):
         if not self.prefs.enabled(p["id"]):
@@ -183,7 +195,7 @@ class RuntimeMixin(ExtensionMixin):
         if needs or p.get("requires_selection"):
             if getattr(self.host, "loading", False) or getattr(self.host, "rendering", False):
                 return "请等待当前任务完成。"
-        if p.get("requires_selection") or "selection" in needs:
+        if self.needs_selection(p, action):
             return self._selection_error(p)
         if needs.intersection({"map", "world"}) and not getattr(self.host.session, "is_open", False):
             return "请先打开存档。"

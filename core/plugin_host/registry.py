@@ -113,6 +113,10 @@ def _manifest(value: object) -> dict:
         raise PluginError("插件运行条件必须为布尔值。")
     value["requires_selection"] |= requires.get("selection", False)
     contrib = value.get("contributes", {})
+    permissions = contrib.get("mcp", [])
+    if not isinstance(permissions, list) or any(
+            kind not in ("read", "image", "request", "task", "template") for kind in permissions):
+        raise PluginError("contributes.mcp 必须列出支持的 MCP 权限。")
     nav = contrib.get("navigation", {})
     if not isinstance(nav, dict) or not isinstance(contrib.get("page", {}), dict):
         raise PluginError("插件页面配置错误。")

@@ -104,6 +104,85 @@ class PluginMCP(unittest.TestCase):
         self.tools.selection_changed()
         self.assertNotIn(key,self.tools.catalog())
 
+    def test_cached_catalog_routes_only_authorized_live_entries(self):
+        initial = set(self.tools.catalog())
+        self.assertTrue({"describe_plugin_tool", "read_plugin_data", "get_plugin_image",
+                         "submit_plugin_request"} <= initial)
+        key = self.api.register("status", "Status")
+        self.api.publish("status", [{"n":1}])
+        image = self.api.register_image("view", "Diagram")
+        draft = self.draft()
+        with self.assertRaises(Denied):
+            self.call("describe_plugin_tool", dict(tool=key))
+        self.grant("request", "image")
+        self.api.publish_image("view", "A", "top", png())
+        self.assertEqual(self.call("describe_plugin_tool",dict(tool=draft))["plugin_kind"],"request")
+        self.assertEqual(self.call("read_plugin_data",dict(tool=key, arguments={}))["items"],[{"n":1}])
+        self.call("get_plugin_image",dict(tool=image, snapshot_id="A", view_id="top"))
+        self.assertTrue(self.api.image_read("A","top"))
+        args = dict(snapshot_id="A",batch=1)
+        for name in (draft, image, "get_app_info", "submit_patch", "read_plugin_data", "plugin.other.status"):
+            with self.assertRaises(Denied):
+                self.call("read_plugin_data", dict(tool=name, arguments=args))
+        for invalid in (None, [], {}, dict(args, batch=True), dict(args,snapshot_id="old")):
+            with self.assertRaises(Denied):
+                self.call("submit_plugin_request",dict(tool=draft,arguments=invalid))
+        queued = self.call("submit_plugin_request",dict(tool=draft,arguments=args))
+        self.assertEqual(self.api.take_request("draft"),(queued["ticket"],args))
+        self.tools.revoke()
+        with self.assertRaises(Denied):
+            self.call("read_plugin_data",dict(tool=key,arguments={}))
+
+    def test_identical_grant_preserves_published_tools_and_queue(self):
+        key = self.draft()
+        self.grant("request","image")
+        self.api.publish_request("draft","A")
+        args = dict(snapshot_id="A",batch=1)
+        ticket = self.call(key,args)["ticket"]
+        before = self.tools.epoch,self.api.request_epoch
+        self.grant("image","request")
+        self.assertEqual(before,(self.tools.epoch,self.api.request_epoch))
+        self.assertEqual(self.api.take_request("draft"),(ticket,args))
+        self.assertIn(key,self.call("list_plugin_tools",{})["tools"])
+        self.grant("image")
+        self.assertGreater(self.api.request_epoch,before[1])
+        self.assertFalse(self.api.request_current(ticket))
+        self.assertNotIn(key,self.tools.catalog())
+
+    def test_shared_status_and_grant_binding(self):
+        key = self.api.register_query("rows","Rows",ROW,requires=["selection"])
+        self.grant()
+        def status():
+            return self.call("get_capabilities",{})["plugin_status"]["example"]["state"]
+        self.assertEqual(status(),"not_shared")
+        self.api.publish("rows",[])
+        self.assertEqual(status(),"shared")
+        epoch = self.tools.epoch
+        self.host.map_view.selected = {(1,1)}
+        self.tools.selection_changed()
+        self.assertNotIn(key,self.tools.catalog())
+        self.assertEqual(status(),"selection_changed")
+        self.grant()
+        self.assertGreater(self.tools.epoch,epoch)
+        self.api.publish("rows",[])
+        epoch = self.tools.epoch
+        changed(self.host.session_info().world_path)
+        self.assertEqual(status(),"revision_changed")
+        self.grant()
+        self.assertGreater(self.tools.epoch,epoch)
+        self.assertNotIn(key,self.tools.catalog())
+
+    def test_tool_discovery_is_silent(self):
+        notices,logs = [],[]
+        self.bridge.notice.connect(notices.append)
+        self.bridge.audit.connect(lambda *args:logs.append(args))
+        for keys in ([],[],["plugin.example.status"]):
+            self.bridge.reply("list_plugin_tools",{"tools":keys})
+        self.assertFalse(notices)
+        self.assertFalse(logs)
+        self.bridge.reply("list_plugin_tools",error="denied")
+        self.assertEqual(logs,[("list_plugin_tools","denied")])
+
     def test_grant_does_not_transfer(self):
         key = self.api.register("status","Status")
         self.api.publish("status",[])
